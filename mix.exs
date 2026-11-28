@@ -54,7 +54,7 @@ defmodule OffBroadwayPulsar.MixProject do
     [
       {:broadway, "~> 1.2"},
       {:nimble_options, "~> 1.1"},
-      {:pulsar, github: "efcasado/pulsar-elixir", ref: "ac79ad5421769a0fcd7364f9166261bfd73202c1", depth: 1},
+      {:pulsar, github: "efcasado/pulsar-elixir", ref: "05ff3122978a6cd18fba806e46b3dafad8b64dce", depth: 1},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.0", only: :dev, runtime: false},
