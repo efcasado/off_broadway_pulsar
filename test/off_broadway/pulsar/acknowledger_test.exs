@@ -49,8 +49,8 @@ defmodule OffBroadway.Pulsar.AcknowledgerTest do
         assert :ok = Acknowledger.ack(%{consumer: consumer}, [message(consumer, 1)], [message(consumer, 2)])
       end)
 
-    assert log =~ "Dropping ack of 1 message(s)"
-    assert log =~ "Dropping nack of 1 message(s)"
+    assert log =~ ~r/\back of 1 message\(s\).*:noproc/
+    assert log =~ ~r/\bnack of 1 message\(s\).*:noproc/
   end
 
   test "a replaced worker does not abort the acknowledgements owed to its live siblings" do
