@@ -56,9 +56,8 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
         ]
       )
 
-    # Wait until the producer has a group for every initial partition, confirming
-    # the topic was created as partitioned and the producer is ready to route.
     assert :ok = wait_for_partition_count(producer_pid, @initial_partitions)
+    assert :ok = Pulsar.Producer.await_ready(producer_pid)
 
     initial_count = @initial_partitions * @messages_per_partition
 
@@ -73,6 +72,7 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
     :ok = System.update_partitions(topic, @expanded_partitions)
 
     assert :ok = wait_for_partition_count(producer_pid, @expanded_partitions)
+    assert :ok = Pulsar.Producer.await_ready(producer_pid)
 
     new_count = @expanded_partitions * @messages_per_partition
 
@@ -100,7 +100,7 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
   # await_ready/2 is already satisfied by the partitions discovered at startup.
   defp wait_for_partition_count(producer_pid, expected) do
     Utils.wait_for(fn ->
-      length(Pulsar.Topology.groups(producer_pid)) == expected
+      length(Pulsar.Topology.partitions(producer_pid)) == expected
     end)
   end
 end
