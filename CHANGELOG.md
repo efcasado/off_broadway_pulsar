@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.5](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.4...v2.0.5) (2026-12-04)
+
+
+### Dependencies
+
+* bump dialyxir from 1.4.8 to 1.4.9 ([#118](https://github.com/efcasado/off_broadway_pulsar/issues/118)) ([a1a0b1d](https://github.com/efcasado/off_broadway_pulsar/commit/a1a0b1d5f46fd90c9ae828889c95fe0542cd55a6))
+* bump ex_doc from 0.40.4 to 0.40.5 ([#122](https://github.com/efcasado/off_broadway_pulsar/issues/122)) ([e538eda](https://github.com/efcasado/off_broadway_pulsar/commit/e538edaf8e856f683b73f96a27dac7cadda157d3))
+* bump pulsar from 3.3.0 to 3.3.1 ([#127](https://github.com/efcasado/off_broadway_pulsar/issues/127)) ([3bda925](https://github.com/efcasado/off_broadway_pulsar/commit/3bda925486827534a1a0b223f1c010a5c09faa0e))
+* **ci:** bump jdx/mise-action from 5.2.10 to 5.3.0 ([#124](https://github.com/efcasado/off_broadway_pulsar/issues/124)) ([d86cf84](https://github.com/efcasado/off_broadway_pulsar/commit/d86cf8492958a92eab31ec7e2e00d9e44f9dd3cd))
+* **ci:** bump jdx/mise-action from 5.2.7 to 5.2.8 ([#119](https://github.com/efcasado/off_broadway_pulsar/issues/119)) ([f2d3438](https://github.com/efcasado/off_broadway_pulsar/commit/f2d3438ab239e85a937bdf76eab825ce807c2b31))
+* **ci:** bump jdx/mise-action from 5.2.8 to 5.2.9 ([#121](https://github.com/efcasado/off_broadway_pulsar/issues/121)) ([38672e5](https://github.com/efcasado/off_broadway_pulsar/commit/38672e5f2435177204793d2f75a93c4072b91a38))
+* **ci:** bump jdx/mise-action from 5.2.9 to 5.2.10 ([#123](https://github.com/efcasado/off_broadway_pulsar/issues/123)) ([3434665](https://github.com/efcasado/off_broadway_pulsar/commit/34346659f4819d7edb286022213242755730c7a2))
+* **ci:** bump jdx/mise-action from 5.3.0 to 5.4.0 ([#128](https://github.com/efcasado/off_broadway_pulsar/issues/128)) ([4595d88](https://github.com/efcasado/off_broadway_pulsar/commit/4595d88adf37dc9ba0f111d31b08ff74df277d58))
+
+
+### Tests
+
+* accept both stale-worker acknowledgement warnings ([#126](https://github.com/efcasado/off_broadway_pulsar/issues/126)) ([670fb52](https://github.com/efcasado/off_broadway_pulsar/commit/670fb522fdcba634cd49c0194d109a57bf9ca5f0))
+
 ## [2.0.4](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.3...v2.0.4) (2026-11-10)
 
 
