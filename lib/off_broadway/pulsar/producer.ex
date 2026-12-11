@@ -112,7 +112,7 @@ defmodule OffBroadway.Pulsar.Producer do
     ]
   ]
 
-  # Terminal subscription errors can stop a group without stopping its root.
+  # A worker that exits normally is not replaced, leaving its group up with nothing consuming.
   @health_check_interval_ms 5_000
 
   @doc """
@@ -158,9 +158,11 @@ defmodule OffBroadway.Pulsar.Producer do
   owns them by pid, so replacing the client's consumer Registry does not affect them, although
   their former names no longer resolve. Stop the Broadway pipeline to stop them permanently.
 
-  A terminal subscription error can leave a root alive with a stopped group, and a worker that
-  exits normally is not replaced, leaving a group alive with nothing consuming. The stage
-  detects both and restarts instead of remaining healthy with nothing to consume.
+  A subscription the broker refuses, such as an exclusive one another consumer holds, leaves the
+  stage running with nothing to consume. Pulsar keeps asking, waiting up to 30 seconds between
+  attempts, and the stage consumes once the broker accepts it. A worker that exits normally is not
+  replaced, leaving its group alive with nothing consuming. The stage detects this and restarts
+  instead of remaining healthy with nothing to consume.
 
   A worker that is replaced is not one of those cases. The replacement registers under a new
   pid and the broker returns whatever the old worker left unacknowledged to it, so messages
@@ -535,8 +537,6 @@ defmodule OffBroadway.Pulsar.Producer do
 
   defp schedule_health_check, do: Process.send_after(self(), :check_consumers, @health_check_interval_ms)
 
-  # Terminal subscription errors can stop a group without stopping its root, and a worker that
-  # exits normally is not replaced, so a group can also be up with nothing left consuming.
   defp check_consumers(state) do
     Enum.reduce_while(state.consumer_roots, :ok, fn {root, {topic, _monitor_ref}}, :ok ->
       if stopped_group?(root), do: {:halt, {:stopped, topic}}, else: {:cont, :ok}
