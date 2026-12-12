@@ -77,6 +77,10 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert_raise ArgumentError, ~r/:flow_initial cannot be set here/, fn ->
         Producer.init(topics: ["t"], subscription: "s", consumer_opts: [flow_initial: 10])
       end
+
+      assert_raise ArgumentError, ~r/:consumer_type cannot be set here.+classic consumers/, fn ->
+        Producer.init(topics: ["t"], subscription: "s", consumer_opts: [consumer_type: :stream])
+      end
     end
 
     test "validates flow options before starting any consumer" do
@@ -87,6 +91,16 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       assert_raise ArgumentError, ~r/flow_threshold \(10\) must be less than flow_initial \(10\)/, fn ->
         Producer.init(topics: ["t"], subscription: "s", client: :fake_client, flow_initial: 10, flow_threshold: 10)
+      end
+
+      assert_raise ArgumentError, ~r/must each be at most 2147483647/, fn ->
+        Producer.init(
+          topics: ["t"],
+          subscription: "s",
+          client: :fake_client,
+          flow_threshold: 50,
+          flow_refill: 2_147_483_647
+        )
       end
     end
   end
@@ -278,6 +292,32 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       assert_receive {:send_flow, 5}
       assert %{^consumer => {"topic", 7}} = new_state.consumers
+    end
+
+    test "refills what a batch overdrew on top of the refill" do
+      {:ok, consumer} = start_supervised({StubConsumer, self()})
+      state = %{state() | consumers: %{consumer => {"topic", 3}}, flow_threshold: 2, flow_refill: 5}
+
+      assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
+
+      assert_receive {:send_flow, 12}
+      assert %{^consumer => {"topic", 5}} = new_state.consumers
+    end
+
+    test "refills no more than the broker accepts" do
+      {:ok, consumer} = start_supervised({StubConsumer, self()})
+
+      state = %{
+        state()
+        | consumers: %{consumer => {"topic", 3}},
+          flow_threshold: 2,
+          flow_refill: 2_147_483_645
+      }
+
+      # Overdrawn by 7, the refill would need 2_147_483_652.
+      assert {:noreply, [], _state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
+
+      assert_receive {:send_flow, 2_147_483_647}
     end
 
     test "leaves a consumer that was not charged alone, however low its window" do

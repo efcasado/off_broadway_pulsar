@@ -504,39 +504,49 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
     end
 
     @tag :capture_log
-    test "an exclusive subscription held elsewhere takes the pipeline down" do
+    test "an exclusive subscription held elsewhere keeps the pipeline waiting until it is released" do
       subscription = "exclusive-ownership-sub"
       consumer_opts = [subscription_type: :exclusive, initial_position: :earliest]
       producer = start_ready_producer(:exclusive_ownership_producer, @exclusive_topic)
 
       {:ok, holder} =
-        start_pipeline(:exclusive_holder_pipeline, @exclusive_topic, subscription, consumer_opts: consumer_opts)
+        start_pipeline(:exclusive_holder_pipeline, @exclusive_topic, subscription,
+          consumer_opts: consumer_opts,
+          handler: handled_by(:holder)
+        )
 
       {:ok, _msg_id} = Pulsar.Producer.send(producer, "held")
-      assert_receive {:message_handled, %Broadway.Message{data: "held"}, _processor}, 10_000
+      assert_receive {:handled_by, :holder, "held"}, 10_000
       assert [holder_root] = consumer_roots(subscription)
-
-      # :ConsumerBusy escalates rather than parking the group, so a second client keeps the
-      # climb off the one this module shares.
-      waiting_client = start_client_without_restart_budget(:exclusive_waiting_client)
-
-      Process.flag(:trap_exit, true)
 
       {:ok, waiting} =
         start_pipeline(:exclusive_waiting_pipeline, @exclusive_topic, subscription,
-          client: waiting_client,
-          consumer_opts: consumer_opts
+          consumer_opts: consumer_opts,
+          handler: handled_by(:waiting)
         )
 
-      assert_receive {:EXIT, ^waiting, :shutdown}, 30_000
-      refute Process.alive?(waiting)
+      assert [waiting_root] = consumer_roots(subscription) -- [holder_root]
+      assert :ok = Pulsar.Topology.await_ready(waiting_root, 10_000)
+      [waiting_worker] = Pulsar.Topology.workers(waiting_root)
 
-      assert consumer_roots(subscription) == [holder_root]
+      assert {:error, :timeout} = Pulsar.Consumer.await_ready(waiting_root, timeout: 1_000)
+
+      [stage_name] = Broadway.producer_names(:exclusive_waiting_pipeline)
+      stage = GenServer.whereis(stage_name)
+      send(stage, :check_consumers)
+      :sys.get_state(stage)
+      assert GenServer.whereis(stage_name) == stage
 
       {:ok, _msg_id} = Pulsar.Producer.send(producer, "still held")
-      assert_receive {:message_handled, %Broadway.Message{data: "still held"}, _processor}, 10_000
+      assert_receive {:handled_by, :holder, "still held"}, 10_000
 
       assert :ok = Broadway.stop(holder)
+
+      {:ok, _msg_id} = Pulsar.Producer.send(producer, "released")
+      assert_receive {:handled_by, :waiting, "released"}, 35_000
+      assert Pulsar.Topology.workers(waiting_root) == [waiting_worker]
+
+      assert :ok = Broadway.stop(waiting)
     end
 
     @tag :capture_log
@@ -663,18 +673,11 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
     DummyPipeline.start_link(Keyword.merge(defaults, opts))
   end
 
-  # No budget at either level, so a resource that cannot run escalates on its first failure
-  # instead of retrying for the length of the default windows.
-  defp start_client_without_restart_budget(name) do
-    start_supervised!(
-      {Pulsar.Client,
-       name: name,
-       host: "pulsar://localhost:6650",
-       worker_restart_intensity: [max_restarts: 0, max_seconds: 1],
-       resource_restart_intensity: [max_restarts: 0, max_seconds: 1]}
-    )
-
-    name
+  defp handled_by(pipeline) do
+    fn message, context ->
+      send(context.test_pid, {:handled_by, pipeline, message.data})
+      message
+    end
   end
 
   defp start_ready_producer(name, topic) do

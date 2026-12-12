@@ -5,7 +5,7 @@ defmodule OffBroadwayPulsar.MixProject do
     [
       app: :off_broadway_pulsar,
       version: "2.0.5",
-      elixir: "~> 1.15",
+      elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
@@ -22,6 +22,7 @@ defmodule OffBroadwayPulsar.MixProject do
         extras: [
           "README.md",
           "CHANGELOG.md",
+          "docs/upgrading_to_3.0.md",
           "docs/upgrading_to_2.0.md"
         ],
         groups_for_extras: [
@@ -54,7 +55,7 @@ defmodule OffBroadwayPulsar.MixProject do
     [
       {:broadway, "~> 1.2"},
       {:nimble_options, "~> 1.1"},
-      {:pulsar, "~> 3.3.0", hex: :pulsar_elixir},
+      {:pulsar, "~> 4.0.0", hex: :pulsar_elixir},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.0", only: :dev, runtime: false},
@@ -71,7 +72,8 @@ defmodule OffBroadwayPulsar.MixProject do
   defp package do
     [
       name: "off_broadway_pulsar",
-      files: ~w(lib docs/upgrading_to_2.0.md .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
+      files:
+        ~w(lib docs/upgrading_to_3.0.md docs/upgrading_to_2.0.md .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
       licenses: ~w(MIT),
       links: %{
         "GitHub" => "https://github.com/efcasado/off_broadway_pulsar",

@@ -36,6 +36,7 @@ defmodule OffBroadway.Pulsar.Producer do
     init_args: "the producer supplies its own init args",
     name: "consumer names are generated per producer stage",
     consumer_count: "use Broadway's producer: [concurrency: N]",
+    consumer_type: "the producer runs classic consumers",
     flow_policy: "the producer grants refills itself",
     flow_initial: "use the producer's own :flow_initial",
     flow_threshold: "use the producer's own :flow_threshold",
@@ -108,12 +109,15 @@ defmodule OffBroadway.Pulsar.Producer do
     flow_refill: [
       type: :pos_integer,
       default: 50,
-      doc: "Permits granted by each refill."
+      doc: "Permits granted by each refill, on top of any a batch overdrew."
     ]
   ]
 
-  # Terminal subscription errors can stop a group without stopping its root.
+  # A worker that exits normally is not replaced, leaving its group up with nothing consuming.
   @health_check_interval_ms 5_000
+
+  # CommandFlow's permits are a uint32 on the wire, but the broker reads them as a Java int.
+  @max_permits 2_147_483_647
 
   @doc """
   Starts an `OffBroadway.Pulsar` producer process linked to the current
@@ -140,8 +144,12 @@ defmodule OffBroadway.Pulsar.Producer do
   messages leave the buffer for the processors, not when they are acknowledged. When the
   remaining permits reach `:flow_threshold`, the producer grants another `:flow_refill` permits.
 
-  The approximate maximum window per consumer is
-  `max(flow_initial, flow_threshold + flow_refill)`. Account for every topic or partition
+  The broker sends a whole batch while a consumer holds any permits, so a batch can spend more
+  than are left. The next refill then also grants what the batch overdrew.
+
+  The target window per consumer is `max(flow_initial, flow_threshold + flow_refill)`. The broker
+  can overshoot it by several batched entries sent against its last permits. Account for every
+  topic or partition
   consumer and every producer stage when estimating total read-ahead. Larger windows reduce
   refill overhead but increase buffered and unacknowledged messages; smaller windows may limit
   throughput.
@@ -158,9 +166,12 @@ defmodule OffBroadway.Pulsar.Producer do
   owns them by pid, so replacing the client's consumer Registry does not affect them, although
   their former names no longer resolve. Stop the Broadway pipeline to stop them permanently.
 
-  A terminal subscription error can leave a root alive with a stopped group, and a worker that
-  exits normally is not replaced, leaving a group alive with nothing consuming. The stage
-  detects both and restarts instead of remaining healthy with nothing to consume.
+  A subscription the broker refuses, such as an exclusive one another consumer holds, leaves that
+  topic or partition with nothing to consume while the rest of the stage carries on. Pulsar keeps
+  asking, waiting up to 30 seconds between attempts, and logs each refusal. The stage consumes
+  once the broker accepts it. A worker that exits normally is not
+  replaced, leaving its group alive with nothing consuming. The stage detects this and restarts
+  instead of remaining healthy with nothing to consume.
 
   A worker that is replaced is not one of those cases. The replacement registers under a new
   pid and the broker returns whatever the old worker left unacknowledged to it, so messages
@@ -474,10 +485,12 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   # Only the charged window can cross the refill threshold; send_flow/2 is synchronous.
+  # The broker sends whole entries while it holds any permits, so a batch can take the count
+  # below zero, as it does the broker's.
   defp charge_consumer(state, pid, consumed) do
     case state.consumers do
       %{^pid => {topic, outstanding}} ->
-        outstanding = max(outstanding - consumed, 0)
+        outstanding = outstanding - consumed
         state = %{state | consumers: Map.put(state.consumers, pid, {topic, outstanding})}
 
         if outstanding <= state.flow_threshold and not state.draining do
@@ -515,12 +528,14 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   defp refill_consumer(state, pid, topic, outstanding) do
-    case Pulsar.Consumer.send_flow(pid, state.flow_refill) do
+    permits = min(state.flow_refill - min(outstanding, 0), @max_permits)
+
+    case Pulsar.Consumer.send_flow(pid, permits) do
       :ok ->
-        new_outstanding = outstanding + state.flow_refill
+        new_outstanding = outstanding + permits
 
         Logger.debug(
-          "Refilled flow window for #{topic}: #{state.flow_refill} permits " <>
+          "Refilled flow window for #{topic}: #{permits} permits " <>
             "(outstanding: #{outstanding} → #{new_outstanding})"
         )
 
@@ -535,8 +550,6 @@ defmodule OffBroadway.Pulsar.Producer do
 
   defp schedule_health_check, do: Process.send_after(self(), :check_consumers, @health_check_interval_ms)
 
-  # Terminal subscription errors can stop a group without stopping its root, and a worker that
-  # exits normally is not replaced, so a group can also be up with nothing left consuming.
   defp check_consumers(state) do
     Enum.reduce_while(state.consumer_roots, :ok, fn {root, {topic, _monitor_ref}}, :ok ->
       if stopped_group?(root), do: {:halt, {:stopped, topic}}, else: {:cont, :ok}
@@ -604,9 +617,19 @@ defmodule OffBroadway.Pulsar.Producer do
     flow_initial = Keyword.fetch!(opts, :flow_initial)
     flow_threshold = Keyword.fetch!(opts, :flow_threshold)
 
+    flow_refill = Keyword.fetch!(opts, :flow_refill)
+
     if flow_threshold >= flow_initial do
       raise ArgumentError,
             "flow_threshold (#{flow_threshold}) must be less than flow_initial (#{flow_initial})"
+    end
+
+    # The broker would wrap a larger window round to a negative count, and send nothing.
+    if flow_initial > @max_permits or flow_threshold + flow_refill > @max_permits do
+      raise ArgumentError,
+            "flow_initial (#{flow_initial}) and flow_threshold + flow_refill " <>
+              "(#{flow_threshold + flow_refill}) must each be at most #{@max_permits}, " <>
+              "the most permits the broker holds"
     end
 
     consumer_opts = Keyword.fetch!(opts, :consumer_opts)

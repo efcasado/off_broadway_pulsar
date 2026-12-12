@@ -19,8 +19,7 @@ def deps do
 end
 ```
 
-Upgrading from 1.x? See [Upgrading to 2.0](docs/upgrading_to_2.0.md) — 2.0 changes how the
-connection is configured, renames the subscription type atoms and reshapes message metadata.
+Upgrading from 2.x? See [Upgrading to 3.0](docs/upgrading_to_3.0.md).
 
 ## Quick Start
 
@@ -110,9 +109,9 @@ lists every option with its type and default.
 
 `:flow_initial` permits are granted when each topic or partition consumer becomes ready. When
 the remaining permits reach `:flow_threshold`, the producer adds `:flow_refill` permits. The
-approximate maximum window per consumer is
-`max(flow_initial, flow_threshold + flow_refill)`; multiply it by the consumer count to
-estimate total read-ahead.
+target window per consumer is `max(flow_initial, flow_threshold + flow_refill)`, which the
+broker can overshoot by several batched entries; multiply it by the consumer count to estimate
+total read-ahead.
 
 Larger windows reduce refill overhead but increase buffered and unacknowledged messages.
 Smaller windows may limit throughput. See the producer documentation above for the detailed
@@ -126,7 +125,7 @@ validates the keys it accepts, and applies its own defaults to whatever is left 
 are deliberately not mirrored here.
 
 The keys the producer sets for itself — the topic, subscription, callback module, consumer
-count and flow settings — are rejected, each naming the option that does work instead: use
+count and type, and flow settings — are rejected, each naming the option that does work instead: use
 `producer: [concurrency: N]` for the consumer count, and the `:flow_*` options above for flow
 control.
 
@@ -191,7 +190,8 @@ flowchart TD
 | The producer stage exits | Its linked consumer roots stop |
 | A consumer root exits | Its link or monitor stops the stage; Broadway recreates it |
 | A retryable worker failure occurs | Pulsar's topology supervision restarts the worker |
-| A terminal subscription error stops a group | The stage's health check detects it and restarts |
+| The broker refuses a subscription | The worker keeps asking, with backoff, and consumes once the broker accepts it |
+| A worker exits normally | The stage's health check detects it and restarts |
 | The consumer Registry is replaced | Existing roots keep running by pid, but their former names no longer resolve |
 | A broker connection fails | The affected workers restart and reconnect through the client |
 

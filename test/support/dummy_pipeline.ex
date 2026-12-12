@@ -21,16 +21,27 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
       |> maybe_put(opts, :flow_refill)
       |> maybe_put(opts, :active_state_callback)
 
-    Broadway.start_link(__MODULE__,
-      name: name,
-      producer: [
-        module: {OffBroadway.Pulsar.Producer, producer_config},
-        concurrency: producer_concurrency
-      ],
-      processors: [
-        default: [concurrency: processor_concurrency]
-      ],
-      context: %{test_pid: test_pid, handler: handler}
+    # A batcher acknowledges its whole batch at once. A processor acknowledges whatever it was
+    # handed together, which here is usually one message.
+    batchers =
+      case Keyword.fetch(opts, :batch_size) do
+        {:ok, batch_size} -> [batchers: [default: [batch_size: batch_size, batch_timeout: 60_000]]]
+        :error -> []
+      end
+
+    Broadway.start_link(
+      __MODULE__,
+      [
+        name: name,
+        producer: [
+          module: {OffBroadway.Pulsar.Producer, producer_config},
+          concurrency: producer_concurrency
+        ],
+        processors: [
+          default: [concurrency: processor_concurrency]
+        ],
+        context: %{test_pid: test_pid, handler: handler}
+      ] ++ batchers
     )
   end
 
@@ -39,6 +50,12 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
       {:ok, value} -> Keyword.put(config, key, value)
       :error -> config
     end
+  end
+
+  @impl true
+  def handle_batch(_batcher, messages, _batch_info, context) do
+    send(context.test_pid, {:batch_handled, Enum.map(messages, & &1.data)})
+    messages
   end
 
   @impl true
