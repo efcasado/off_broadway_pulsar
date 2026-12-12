@@ -3,6 +3,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
 
   alias OffBroadwayPulsar.Test.Support.DummyPipeline
   alias OffBroadwayPulsar.Test.Support.System
+  alias OffBroadwayPulsar.Test.Support.Utils
 
   @moduletag :integration
   @client :batch_ack_test_client
@@ -72,9 +73,12 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
       )
 
     assert_one_entry(collect_deliveries())
+    assert_receive {:batch_handled, ["msg-1", "msg-3"]}
 
-    # Racy: the broker updates its count once the ack is persisted, which nothing here awaits.
-    assert System.consumer_stats(@count_topic, subscription)["unackedMessages"] == 1
+    # The broker updates its count once the ack is persisted, which nothing here can await.
+    unacked = fn -> System.consumer_stats(@count_topic, subscription)["unackedMessages"] end
+    assert :ok = Utils.wait_for(fn -> unacked.() < length(@batch) end, 20)
+    assert unacked.() == 1
   end
 
   # The broker sends whole entries while a consumer holds any permits, so a batch larger than
@@ -100,9 +104,15 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
         consumer_opts: [initial_position: :earliest]
       )
 
-    for payload <- List.flatten(payloads) do
-      assert_receive {:message_handled, %{data: ^payload}, _processor}, 10_000
-    end
+    message_ids =
+      for payload <- List.flatten(payloads) do
+        assert_receive {:message_handled, %{data: ^payload} = message, _processor}, 10_000
+        message.metadata.message_id_string
+      end
+
+    # Every batch has to be one entry, or nothing overdraws the window.
+    entries = Enum.frequencies_by(message_ids, &(&1 |> String.split(":") |> Enum.take(2)))
+    assert Map.values(entries) == List.duplicate(batch_size, batches)
 
     produce_one_batch(@large_topic, :one_more_producer, ["one more"])
     assert_receive {:message_handled, %{data: "one more"}, _processor}, 10_000

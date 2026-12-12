@@ -77,6 +77,10 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert_raise ArgumentError, ~r/:flow_initial cannot be set here/, fn ->
         Producer.init(topics: ["t"], subscription: "s", consumer_opts: [flow_initial: 10])
       end
+
+      assert_raise ArgumentError, ~r/:consumer_type cannot be set here.+classic consumers/, fn ->
+        Producer.init(topics: ["t"], subscription: "s", consumer_opts: [consumer_type: :stream])
+      end
     end
 
     test "validates flow options before starting any consumer" do
@@ -288,6 +292,21 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       assert_receive {:send_flow, 12}
       assert %{^consumer => {"topic", 5}} = new_state.consumers
+    end
+
+    test "refills no more than the broker accepts" do
+      {:ok, consumer} = start_supervised({StubConsumer, self()})
+
+      state = %{
+        state()
+        | consumers: %{consumer => {"topic", 3}},
+          flow_threshold: 2,
+          flow_refill: 2_147_483_647
+      }
+
+      assert {:noreply, [], _state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
+
+      assert_receive {:send_flow, 2_147_483_647}
     end
 
     test "leaves a consumer that was not charged alone, however low its window" do

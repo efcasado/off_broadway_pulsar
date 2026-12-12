@@ -53,7 +53,10 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
   end
 
   @impl true
-  def handle_batch(_batcher, messages, _batch_info, _context), do: messages
+  def handle_batch(_batcher, messages, _batch_info, context) do
+    send(context.test_pid, {:batch_handled, Enum.map(messages, & &1.data)})
+    messages
+  end
 
   @impl true
   def handle_message(processor, message, context) do

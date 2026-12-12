@@ -36,6 +36,7 @@ defmodule OffBroadway.Pulsar.Producer do
     init_args: "the producer supplies its own init args",
     name: "consumer names are generated per producer stage",
     consumer_count: "use Broadway's producer: [concurrency: N]",
+    consumer_type: "the producer runs classic consumers",
     flow_policy: "the producer grants refills itself",
     flow_initial: "use the producer's own :flow_initial",
     flow_threshold: "use the producer's own :flow_threshold",
@@ -144,7 +145,8 @@ defmodule OffBroadway.Pulsar.Producer do
   than are left. The next refill then also grants what the batch overdrew.
 
   The approximate maximum window per consumer is
-  `max(flow_initial, flow_threshold + flow_refill)`. Account for every topic or partition
+  `max(flow_initial, flow_threshold + flow_refill)`, plus up to a batch the broker sends against
+  the last permits. Account for every topic or partition
   consumer and every producer stage when estimating total read-ahead. Larger windows reduce
   refill overhead but increase buffered and unacknowledged messages; smaller windows may limit
   throughput.
@@ -161,9 +163,10 @@ defmodule OffBroadway.Pulsar.Producer do
   owns them by pid, so replacing the client's consumer Registry does not affect them, although
   their former names no longer resolve. Stop the Broadway pipeline to stop them permanently.
 
-  A subscription the broker refuses, such as an exclusive one another consumer holds, leaves the
-  stage running with nothing to consume. Pulsar keeps asking, waiting up to 30 seconds between
-  attempts, and the stage consumes once the broker accepts it. A worker that exits normally is not
+  A subscription the broker refuses, such as an exclusive one another consumer holds, leaves that
+  topic or partition with nothing to consume while the rest of the stage carries on. Pulsar keeps
+  asking, waiting up to 30 seconds between attempts, and logs each refusal. The stage consumes
+  once the broker accepts it. A worker that exits normally is not
   replaced, leaving its group alive with nothing consuming. The stage detects this and restarts
   instead of remaining healthy with nothing to consume.
 
@@ -478,6 +481,9 @@ defmodule OffBroadway.Pulsar.Producer do
     end)
   end
 
+  # CommandFlow's permits are a uint32 on the wire, but the broker reads them as a Java int.
+  @max_permits 2_147_483_647
+
   # Only the charged window can cross the refill threshold; send_flow/2 is synchronous.
   # The broker sends whole entries while it holds any permits, so a batch can take the count
   # below zero, as it does the broker's.
@@ -522,7 +528,7 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   defp refill_consumer(state, pid, topic, outstanding) do
-    permits = state.flow_refill - min(outstanding, 0)
+    permits = min(state.flow_refill - min(outstanding, 0), @max_permits)
 
     case Pulsar.Consumer.send_flow(pid, permits) do
       :ok ->

@@ -110,8 +110,8 @@ lists every option with its type and default.
 `:flow_initial` permits are granted when each topic or partition consumer becomes ready. When
 the remaining permits reach `:flow_threshold`, the producer adds `:flow_refill` permits. The
 approximate maximum window per consumer is
-`max(flow_initial, flow_threshold + flow_refill)`; multiply it by the consumer count to
-estimate total read-ahead.
+`max(flow_initial, flow_threshold + flow_refill)`, plus up to a batch the broker sends against
+the last permits; multiply it by the consumer count to estimate total read-ahead.
 
 Larger windows reduce refill overhead but increase buffered and unacknowledged messages.
 Smaller windows may limit throughput. See the producer documentation above for the detailed

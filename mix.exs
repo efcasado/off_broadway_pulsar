@@ -5,7 +5,7 @@ defmodule OffBroadwayPulsar.MixProject do
     [
       app: :off_broadway_pulsar,
       version: "2.0.5",
-      elixir: "~> 1.15",
+      elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
@@ -55,7 +55,7 @@ defmodule OffBroadwayPulsar.MixProject do
     [
       {:broadway, "~> 1.2"},
       {:nimble_options, "~> 1.1"},
-      {:pulsar, "~> 4.0", hex: :pulsar_elixir},
+      {:pulsar, "~> 4.0.0", hex: :pulsar_elixir},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.0", only: :dev, runtime: false},

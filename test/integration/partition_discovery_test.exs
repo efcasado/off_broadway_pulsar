@@ -94,6 +94,8 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
 
     assert unique_partitions == @expanded_partitions,
            "Expected messages from #{@expanded_partitions} partitions, got #{unique_partitions}"
+
+    assert Enum.sort(Enum.map(new_messages, & &1.data)) == Enum.sort(for i <- 1..new_count, do: "new-msg-#{i}")
   end
 
   # Reaches into pulsar-elixir internals: expansion is not observable publicly, since

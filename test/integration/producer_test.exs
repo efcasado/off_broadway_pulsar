@@ -529,9 +529,7 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
       assert :ok = Pulsar.Topology.await_ready(waiting_root, 10_000)
       [waiting_worker] = Pulsar.Topology.workers(waiting_root)
 
-      # Its first subscribe has run by the time it answers, and it waits to ask again.
-      assert %{broker_pid: nil, subscribe_timer: timer} = :sys.get_state(waiting_worker)
-      assert is_reference(timer)
+      assert {:error, :timeout} = Pulsar.Consumer.await_ready(waiting_root, timeout: 1_000)
 
       [stage_name] = Broadway.producer_names(:exclusive_waiting_pipeline)
       stage = GenServer.whereis(stage_name)
