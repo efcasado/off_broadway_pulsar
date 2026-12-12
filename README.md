@@ -19,6 +19,9 @@ def deps do
 end
 ```
 
+Upgrading from 2.x? See [Upgrading to 3.0](docs/upgrading_to_3.0.md) — 3.0 moves to
+pulsar-elixir 4.0, and a subscription the broker refuses keeps the pipeline waiting.
+
 Upgrading from 1.x? See [Upgrading to 2.0](docs/upgrading_to_2.0.md) — 2.0 changes how the
 connection is configured, renames the subscription type atoms and reshapes message metadata.
 

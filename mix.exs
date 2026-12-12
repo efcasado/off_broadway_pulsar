@@ -22,6 +22,7 @@ defmodule OffBroadwayPulsar.MixProject do
         extras: [
           "README.md",
           "CHANGELOG.md",
+          "docs/upgrading_to_3.0.md",
           "docs/upgrading_to_2.0.md"
         ],
         groups_for_extras: [
@@ -71,7 +72,8 @@ defmodule OffBroadwayPulsar.MixProject do
   defp package do
     [
       name: "off_broadway_pulsar",
-      files: ~w(lib docs/upgrading_to_2.0.md .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
+      files:
+        ~w(lib docs/upgrading_to_3.0.md docs/upgrading_to_2.0.md .formatter.exs mix.exs README.md LICENSE CHANGELOG.md),
       licenses: ~w(MIT),
       links: %{
         "GitHub" => "https://github.com/efcasado/off_broadway_pulsar",
