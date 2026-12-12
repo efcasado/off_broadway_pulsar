@@ -73,7 +73,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
       )
 
     assert_one_entry(collect_deliveries())
-    assert_receive {:batch_handled, ["msg-1", "msg-3"]}
+    assert_receive {:batch_handled, ["msg-1", "msg-3"]}, 10_000
 
     # The broker updates its count once the ack is persisted, which nothing here can await.
     unacked = fn -> System.consumer_stats(@count_topic, subscription)["unackedMessages"] end

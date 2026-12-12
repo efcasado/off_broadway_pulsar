@@ -116,6 +116,9 @@ defmodule OffBroadway.Pulsar.Producer do
   # A worker that exits normally is not replaced, leaving its group up with nothing consuming.
   @health_check_interval_ms 5_000
 
+  # CommandFlow's permits are a uint32 on the wire, but the broker reads them as a Java int.
+  @max_permits 2_147_483_647
+
   @doc """
   Starts an `OffBroadway.Pulsar` producer process linked to the current
   process.
@@ -144,9 +147,9 @@ defmodule OffBroadway.Pulsar.Producer do
   The broker sends a whole batch while a consumer holds any permits, so a batch can spend more
   than are left. The next refill then also grants what the batch overdrew.
 
-  The approximate maximum window per consumer is
-  `max(flow_initial, flow_threshold + flow_refill)`, plus up to a batch the broker sends against
-  the last permits. Account for every topic or partition
+  The target window per consumer is `max(flow_initial, flow_threshold + flow_refill)`. The broker
+  can overshoot it by several batched entries sent against its last permits. Account for every
+  topic or partition
   consumer and every producer stage when estimating total read-ahead. Larger windows reduce
   refill overhead but increase buffered and unacknowledged messages; smaller windows may limit
   throughput.
@@ -481,9 +484,6 @@ defmodule OffBroadway.Pulsar.Producer do
     end)
   end
 
-  # CommandFlow's permits are a uint32 on the wire, but the broker reads them as a Java int.
-  @max_permits 2_147_483_647
-
   # Only the charged window can cross the refill threshold; send_flow/2 is synchronous.
   # The broker sends whole entries while it holds any permits, so a batch can take the count
   # below zero, as it does the broker's.
@@ -617,9 +617,19 @@ defmodule OffBroadway.Pulsar.Producer do
     flow_initial = Keyword.fetch!(opts, :flow_initial)
     flow_threshold = Keyword.fetch!(opts, :flow_threshold)
 
+    flow_refill = Keyword.fetch!(opts, :flow_refill)
+
     if flow_threshold >= flow_initial do
       raise ArgumentError,
             "flow_threshold (#{flow_threshold}) must be less than flow_initial (#{flow_initial})"
+    end
+
+    # The broker would wrap a larger window round to a negative count, and send nothing.
+    if flow_initial > @max_permits or flow_threshold + flow_refill > @max_permits do
+      raise ArgumentError,
+            "flow_initial (#{flow_initial}) and flow_threshold + flow_refill " <>
+              "(#{flow_threshold + flow_refill}) must each be at most #{@max_permits}, " <>
+              "the most permits the broker holds"
     end
 
     consumer_opts = Keyword.fetch!(opts, :consumer_opts)

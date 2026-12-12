@@ -25,7 +25,7 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
     # handed together, which here is usually one message.
     batchers =
       case Keyword.fetch(opts, :batch_size) do
-        {:ok, batch_size} -> [batchers: [default: [batch_size: batch_size, batch_timeout: 1_000]]]
+        {:ok, batch_size} -> [batchers: [default: [batch_size: batch_size, batch_timeout: 60_000]]]
         :error -> []
       end
 

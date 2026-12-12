@@ -92,6 +92,16 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert_raise ArgumentError, ~r/flow_threshold \(10\) must be less than flow_initial \(10\)/, fn ->
         Producer.init(topics: ["t"], subscription: "s", client: :fake_client, flow_initial: 10, flow_threshold: 10)
       end
+
+      assert_raise ArgumentError, ~r/must each be at most 2147483647/, fn ->
+        Producer.init(
+          topics: ["t"],
+          subscription: "s",
+          client: :fake_client,
+          flow_threshold: 50,
+          flow_refill: 2_147_483_647
+        )
+      end
     end
   end
 
@@ -301,9 +311,10 @@ defmodule OffBroadway.Pulsar.ProducerTest do
         state()
         | consumers: %{consumer => {"topic", 3}},
           flow_threshold: 2,
-          flow_refill: 2_147_483_647
+          flow_refill: 2_147_483_645
       }
 
+      # Overdrawn by 7, the refill would need 2_147_483_652.
       assert {:noreply, [], _state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
 
       assert_receive {:send_flow, 2_147_483_647}

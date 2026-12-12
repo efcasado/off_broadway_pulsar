@@ -65,9 +65,14 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
       assert {:ok, _} = Pulsar.Producer.send(producer_pid, "initial-msg-#{i}", partition_key: "key-#{i}")
     end
 
-    for _ <- 1..initial_count do
-      assert_receive {:message_handled, %Broadway.Message{}, _}, 10_000
-    end
+    initial_messages =
+      for _ <- 1..initial_count do
+        assert_receive {:message_handled, %Broadway.Message{} = msg, _}, 10_000
+        msg
+      end
+
+    assert Enum.sort(Enum.map(initial_messages, & &1.data)) ==
+             Enum.sort(for i <- 1..initial_count, do: "initial-msg-#{i}")
 
     :ok = System.update_partitions(topic, @expanded_partitions)
 

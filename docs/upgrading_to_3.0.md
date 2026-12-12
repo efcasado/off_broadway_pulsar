@@ -40,8 +40,8 @@ metadata discovery for <topic> failed` when the broker refuses to look up the to
 usually does a missing authorization. Watch for these: the subscription's backlog shows nothing
 when another consumer holds it.
 
-A standby pipeline that waits for an exclusive subscription now takes it over up to 30 seconds
-after it is released. A `:failover` subscription lets the broker switch consumers instead.
+A standby pipeline that waits for an exclusive subscription now takes it over at its next
+attempt after it is released, roughly 30 seconds later at most. A `:failover` subscription lets the broker switch consumers instead.
 
 ## Fixed, with nothing to change
 
