@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.0.0](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.5...v3.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* move to pulsar-elixir 4.0 ([#125](https://github.com/efcasado/off_broadway_pulsar/issues/125))
+
+### Features
+
+* move to pulsar-elixir 4.0 ([#125](https://github.com/efcasado/off_broadway_pulsar/issues/125)) ([f87d020](https://github.com/efcasado/off_broadway_pulsar/commit/f87d0200ae425eb95ff3974512fa3d48126ef682))
+
+
+### Dependencies
+
+* **ci:** bump dorny/test-reporter from 3.2.0 to 3.3.1 ([#130](https://github.com/efcasado/off_broadway_pulsar/issues/130)) ([0954f0d](https://github.com/efcasado/off_broadway_pulsar/commit/0954f0d59bba68e2ab4f8896fd9d5b3b28b56cdc))
+* **ci:** bump jdx/mise-action from 5.4.0 to 5.5.0 ([#129](https://github.com/efcasado/off_broadway_pulsar/issues/129)) ([e4695f8](https://github.com/efcasado/off_broadway_pulsar/commit/e4695f86b293aa04b52e5c91f297021dec3991ab))
+* **ci:** bump jdx/mise-action from 5.5.0 to 5.6.0 ([#132](https://github.com/efcasado/off_broadway_pulsar/issues/132)) ([5f3e908](https://github.com/efcasado/off_broadway_pulsar/commit/5f3e9080562bfaa3d4de35d014da54581ecebd59))
+
 ## [2.0.5](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.4...v2.0.5) (2026-12-04)
 
 
