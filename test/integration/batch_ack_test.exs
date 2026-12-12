@@ -12,10 +12,12 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
 
   @index_topic @topic <> "-index"
   @entry_topic @topic <> "-entry"
+  @large_topic @topic <> "-large"
 
   setup_all do
     :ok = System.create_topic(@index_topic)
     :ok = System.create_topic(@entry_topic)
+    :ok = System.create_topic(@large_topic)
 
     {:ok, _client_pid} = Pulsar.Client.start_link(name: @client, host: "pulsar://localhost:6650")
 
@@ -42,7 +44,38 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
     assert tally(deliveries) == %{"msg-1" => 2, @failing => 2, "msg-3" => 2}
   end
 
-  defp produce_one_batch(topic, name) do
+  # The broker sends whole entries while a consumer holds any permits, so a batch larger than
+  # the window overdraws it, and only a refill that covers the deficit lets the broker send more.
+  test "keeps consuming batches larger than its refills" do
+    batches = 3
+    batch_size = 100
+
+    payloads =
+      for batch <- 1..batches do
+        payloads = for n <- 1..batch_size, do: "batch #{batch} message #{n}"
+        produce_one_batch(@large_topic, :"large_producer_#{batch}", payloads)
+        payloads
+      end
+
+    {:ok, _broadway} =
+      DummyPipeline.start_link(
+        test_pid: self(),
+        topics: [@large_topic],
+        subscription: "large-batches-sub",
+        client: @client,
+        name: :large_batches_pipeline,
+        consumer_opts: [initial_position: :earliest]
+      )
+
+    for payload <- List.flatten(payloads) do
+      assert_receive {:message_handled, %{data: ^payload}, _processor}, 10_000
+    end
+
+    produce_one_batch(@large_topic, :one_more_producer, ["one more"])
+    assert_receive {:message_handled, %{data: "one more"}, _processor}, 10_000
+  end
+
+  defp produce_one_batch(topic, name, payloads \\ @batch) do
     {:ok, producer} =
       Pulsar.Producer.start_link(
         topic: topic,
@@ -50,7 +83,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
         name: name,
         batch_enabled: true,
         # Filling the batch is what flushes it, so the messages land in one entry.
-        batch_size: length(@batch),
+        batch_size: length(payloads),
         flush_interval: 60_000
       )
 
@@ -59,7 +92,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
     # Pulsar.Producer.send/3 waits for the receipt, so a blocking caller would sit in a batch
     # it never sends the rest of.
     refs =
-      for payload <- @batch do
+      for payload <- payloads do
         {:ok, ref} = Pulsar.Producer.send_async(producer, payload)
         ref
       end

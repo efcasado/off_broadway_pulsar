@@ -280,6 +280,16 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert %{^consumer => {"topic", 7}} = new_state.consumers
     end
 
+    test "refills what a batch overdrew on top of the refill" do
+      {:ok, consumer} = start_supervised({StubConsumer, self()})
+      state = %{state() | consumers: %{consumer => {"topic", 3}}, flow_threshold: 2, flow_refill: 5}
+
+      assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
+
+      assert_receive {:send_flow, 12}
+      assert %{^consumer => {"topic", 5}} = new_state.consumers
+    end
+
     test "leaves a consumer that was not charged alone, however low its window" do
       {:ok, charged} = start_supervised({StubConsumer, self()}, id: :charged)
       {:ok, idle} = start_supervised({StubConsumer, self()}, id: :idle)

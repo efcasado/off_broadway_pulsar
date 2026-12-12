@@ -108,7 +108,7 @@ defmodule OffBroadway.Pulsar.Producer do
     flow_refill: [
       type: :pos_integer,
       default: 50,
-      doc: "Permits granted by each refill."
+      doc: "Permits granted by each refill, on top of any a batch overdrew."
     ]
   ]
 
@@ -139,6 +139,9 @@ defmodule OffBroadway.Pulsar.Producer do
   Each consumer grants `:flow_initial` permits when it subscribes. Permits are charged when
   messages leave the buffer for the processors, not when they are acknowledged. When the
   remaining permits reach `:flow_threshold`, the producer grants another `:flow_refill` permits.
+
+  The broker sends a whole batch while a consumer holds any permits, so a batch can spend more
+  than are left. The next refill then also grants what the batch overdrew.
 
   The approximate maximum window per consumer is
   `max(flow_initial, flow_threshold + flow_refill)`. Account for every topic or partition
@@ -476,10 +479,12 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   # Only the charged window can cross the refill threshold; send_flow/2 is synchronous.
+  # The broker sends whole entries while it holds any permits, so a batch can take the count
+  # below zero, as it does the broker's.
   defp charge_consumer(state, pid, consumed) do
     case state.consumers do
       %{^pid => {topic, outstanding}} ->
-        outstanding = max(outstanding - consumed, 0)
+        outstanding = outstanding - consumed
         state = %{state | consumers: Map.put(state.consumers, pid, {topic, outstanding})}
 
         if outstanding <= state.flow_threshold and not state.draining do
@@ -517,12 +522,14 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   defp refill_consumer(state, pid, topic, outstanding) do
-    case Pulsar.Consumer.send_flow(pid, state.flow_refill) do
+    permits = state.flow_refill - min(outstanding, 0)
+
+    case Pulsar.Consumer.send_flow(pid, permits) do
       :ok ->
-        new_outstanding = outstanding + state.flow_refill
+        new_outstanding = outstanding + permits
 
         Logger.debug(
-          "Refilled flow window for #{topic}: #{state.flow_refill} permits " <>
+          "Refilled flow window for #{topic}: #{permits} permits " <>
             "(outstanding: #{outstanding} → #{new_outstanding})"
         )
 
