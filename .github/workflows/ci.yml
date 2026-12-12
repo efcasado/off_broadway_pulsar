@@ -24,7 +24,7 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install mise
-      uses: jdx/mise-action@v5.4.0
+      uses: jdx/mise-action@v5.5.0
       with:
         experimental: true
 
@@ -83,7 +83,7 @@ jobs:
       run: mix coveralls.github
 
     - name: Publish Test Report
-      uses: dorny/test-reporter@v3.2.0
+      uses: dorny/test-reporter@v3.3.1
       if: always()
       with:
         name: Test Results
