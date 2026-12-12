@@ -33,9 +33,11 @@ meanwhile, and the rest of the pipeline carries on.
 
 This covers every refusal: an exclusive subscription another consumer holds, but also a missing
 authorization, a topic that does not exist, or an incompatible schema. A misconfigured pipeline
-that failed at startup in 2.x now starts and consumes nothing. Each attempt logs
-`Consumer for <topic> cannot subscribe to <subscription>: <reason>; retrying in <wait>ms`, as a
-warning once the waits reach two seconds. Watch for it: the subscription's backlog shows nothing
+that went down soon after starting in 2.x now stays up and consumes nothing. Each attempt logs a
+line ending in `retrying in <wait>ms`, as a warning once the waits reach two seconds: `Consumer
+for <topic> cannot subscribe to <subscription>` for a refused subscription, or `Topology
+metadata discovery for <topic> failed` when the broker refuses to look up the topic, as it
+usually does a missing authorization. Watch for these: the subscription's backlog shows nothing
 when another consumer holds it.
 
 A standby pipeline that waits for an exclusive subscription now takes it over up to 30 seconds
@@ -45,10 +47,11 @@ after it is released. A `:failover` subscription lets the broker switch consumer
 
 - A pipeline reading a batching producer no longer stops. The broker sends whole batches while a
   consumer holds any permits, so a batch can spend more than are left. 2.x lost track of that and
-  stopped refilling once a batch overdrew the window by more than `:flow_refill`; with the
+  stopped refilling once a batch overdrew the window by `:flow_refill` or more; with the
   default flow options and batches of 100, it stopped after 200 messages. A refill now also
   grants what a batch overdrew, so it can be larger than `:flow_refill`.
-- With `:batch_index_ack_enabled`, a Broadway batch holding several messages of one entry made
-  the broker count some of them as acknowledged twice, so its count of unacknowledged messages
+- With `:batch_index_ack_enabled`, acknowledging several messages of one entry together, as a
+  batcher or a processor handed several at once does, made the broker count some of them as
+  acknowledged twice, so its count of unacknowledged messages
   fell too low. Topic stats under-reported it, and `maxUnackedMessagesPerConsumer` let the
   consumer hold more than it should. Each message is now counted once.

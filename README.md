@@ -125,7 +125,7 @@ validates the keys it accepts, and applies its own defaults to whatever is left 
 are deliberately not mirrored here.
 
 The keys the producer sets for itself — the topic, subscription, callback module, consumer
-count and flow settings — are rejected, each naming the option that does work instead: use
+count and type, and flow settings — are rejected, each naming the option that does work instead: use
 `producer: [concurrency: N]` for the consumer count, and the `:flow_*` options above for flow
 control.
 

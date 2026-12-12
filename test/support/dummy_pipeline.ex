@@ -21,8 +21,8 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
       |> maybe_put(opts, :flow_refill)
       |> maybe_put(opts, :active_state_callback)
 
-    # A batcher acknowledges its whole batch at once; without one, each message is acked as it
-    # is processed.
+    # A batcher acknowledges its whole batch at once. A processor acknowledges whatever it was
+    # handed together, which here is usually one message.
     batchers =
       case Keyword.fetch(opts, :batch_size) do
         {:ok, batch_size} -> [batchers: [default: [batch_size: batch_size, batch_timeout: 1_000]]]
