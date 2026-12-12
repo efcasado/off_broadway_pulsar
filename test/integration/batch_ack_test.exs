@@ -12,11 +12,13 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
 
   @index_topic @topic <> "-index"
   @entry_topic @topic <> "-entry"
+  @count_topic @topic <> "-count"
   @large_topic @topic <> "-large"
 
   setup_all do
     :ok = System.create_topic(@index_topic)
     :ok = System.create_topic(@entry_topic)
+    :ok = System.create_topic(@count_topic)
     :ok = System.create_topic(@large_topic)
 
     {:ok, _client_pid} = Pulsar.Client.start_link(name: @client, host: "pulsar://localhost:6650")
@@ -42,6 +44,37 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
     assert_one_entry(deliveries)
 
     assert tally(deliveries) == %{"msg-1" => 2, @failing => 2, "msg-3" => 2}
+  end
+
+  test "messages of one batch acknowledged together are each counted once" do
+    produce_one_batch(@count_topic, :count_producer)
+    subscription = "batch-ack-count-sub"
+    test_pid = self()
+
+    # Never redelivered, the failed message stays the one the broker is owed.
+    handler = fn message, _context ->
+      send(test_pid, {:handled, message.data, message.metadata.message_id_string})
+
+      if message.data == @failing, do: Broadway.Message.failed(message, "never acked"), else: message
+    end
+
+    {:ok, _broadway} =
+      DummyPipeline.start_link(
+        test_pid: test_pid,
+        topics: [@count_topic],
+        subscription: subscription,
+        client: @client,
+        handler: handler,
+        name: :batch_ack_count_pipeline,
+        # Collects the two messages that succeed, so they are acked in one call.
+        batch_size: length(@batch) - 1,
+        consumer_opts: [initial_position: :earliest, batch_index_ack_enabled: true]
+      )
+
+    assert_one_entry(collect_deliveries())
+
+    # Racy: the broker updates its count once the ack is persisted, which nothing here awaits.
+    assert System.consumer_stats(@count_topic, subscription)["unackedMessages"] == 1
   end
 
   # The broker sends whole entries while a consumer holds any permits, so a batch larger than

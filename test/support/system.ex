@@ -55,6 +55,15 @@ defmodule OffBroadwayPulsar.Test.Support.System do
   end
 
   @doc """
+  The one consumer of `subscription` on `topic`, as the broker's topic stats report it.
+  """
+  def consumer_stats(topic, subscription) do
+    {output, 0} = System.cmd("docker", ["exec", "pulsar", "bin/pulsar-admin", "topics", "stats", topic])
+    %{"subscriptions" => %{^subscription => %{"consumers" => [consumer]}}} = JSON.decode!(output)
+    consumer
+  end
+
+  @doc """
   Updates the partition count of an existing partitioned topic.
   The new count must be greater than the current count.
   """
