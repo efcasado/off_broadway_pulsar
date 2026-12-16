@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.1](https://github.com/efcasado/off_broadway_pulsar/compare/v3.0.0...v3.0.1) (2026-12-16)
+
+
+### Tests
+
+* use Pulsar message IDs in acknowledger tests ([#133](https://github.com/efcasado/off_broadway_pulsar/issues/133)) ([e163b1e](https://github.com/efcasado/off_broadway_pulsar/commit/e163b1e93b0a781770b699730d19061f63fa43be))
+
 ## [3.0.0](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.5...v3.0.0) (2026-12-12)
 
 
