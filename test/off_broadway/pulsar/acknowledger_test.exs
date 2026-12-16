@@ -5,11 +5,12 @@ defmodule OffBroadway.Pulsar.AcknowledgerTest do
 
   alias OffBroadway.Pulsar.Acknowledger
   alias OffBroadwayPulsar.Test.Support.StubConsumer
+  alias Pulsar.Protocol.Binary.Pulsar.Proto.MessageIdData
 
   defp message(consumer, id) do
     %Broadway.Message{
       data: "payload",
-      acknowledger: {Acknowledger, %{consumer: consumer}, %{ledgerId: 1, entryId: id}}
+      acknowledger: {Acknowledger, %{consumer: consumer}, %MessageIdData{ledgerId: 1, entryId: id}}
     }
   end
 
