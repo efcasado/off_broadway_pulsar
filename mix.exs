@@ -4,7 +4,7 @@ defmodule OffBroadwayPulsar.MixProject do
   def project do
     [
       app: :off_broadway_pulsar,
-      version: "3.0.0",
+      version: "3.0.1",
       elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
