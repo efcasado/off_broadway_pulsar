@@ -131,10 +131,12 @@ control.
 
 ### Acknowledging Broadway batches
 
-With `pulsar_elixir` 4.1.x, try matching `ack_group_size` to Broadway's `batch_size` when
-it's an integer from 1 to 10,000. For larger batches or a custom batch splitter, choose
-an ACK group size within that range. Version 4.0.x rejects the option at startup, so
-update your app's `:pulsar` dependency before setting it.
+This example requires `pulsar_elixir` 4.1 or later and a version of `off_broadway_pulsar`
+that supports it. Omit `ack_group_size` on 4.0.x, which rejects the option at startup.
+
+Try matching `ack_group_size` to Broadway's `batch_size` when it's an integer from 1 to
+10,000. For larger batches or a custom batch splitter, choose an ACK group size within
+that range.
 
 For a batch of 200, use these producer and batcher options in the
 [Quick Start](#quick-start) pipeline.
