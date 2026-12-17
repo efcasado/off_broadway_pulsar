@@ -129,6 +129,39 @@ count and type, and flow settings — are rejected, each naming the option that 
 `producer: [concurrency: N]` for the consumer count, and the `:flow_*` options above for flow
 control.
 
+### Acknowledging Broadway batches
+
+With `pulsar_elixir` 4.1.x, try matching `ack_group_size` to Broadway's `batch_size` when
+it's an integer from 1 to 10,000. For larger batches or a custom batch splitter, choose
+an ACK group size within that range. Version 4.0.x rejects the option at startup, so
+update your app's `:pulsar` dependency before setting it.
+
+For a batch of 200, use these producer and batcher options in the
+[Quick Start](#quick-start) pipeline.
+
+```elixir
+batch_size = 200
+
+[
+  producer: [
+    module: {OffBroadway.Pulsar.Producer,
+      topics: ["persistent://public/default/my-topic"],
+      subscription: "my-subscription",
+      consumer_opts: [ack_group_size: batch_size]
+    },
+    concurrency: 1
+  ],
+  batchers: [default: [batch_size: batch_size, batch_timeout: 1000]]
+]
+```
+
+With these settings, a worker with an empty ACK group can acknowledge 200 distinct
+unbatched entries in one frame. The default of 100 takes two frames. A size of 1 sends
+200 frames.
+
+If a batch spans workers or the batcher flushes early, a worker may wait for more entries
+or its ACK timer (100 ms by default).
+
 ### Failover active state
 
 `:active_state_callback` is invoked as `apply(module, function, [metadata | extra_args])`,
