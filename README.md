@@ -131,38 +131,32 @@ control.
 
 ### Acknowledging Broadway batches
 
-This example requires `pulsar_elixir` 4.1 or later and a version of `off_broadway_pulsar`
-that supports it. Omit `ack_group_size` on 4.0.x, which rejects the option at startup.
+With `pulsar_elixir` 4.1 or later, each consumer worker buffers acknowledgements until
+it has 100 distinct entries or handles the 100 ms timer. A worker that receives 200
+distinct entries in one call can send a single ACK frame. You can choose the Broadway
+batch size independently.
 
-Try matching `ack_group_size` to Broadway's `batch_size` when it's an integer from 1 to
-10,000. For larger batches or a custom batch splitter, choose an ACK group size within
-that range.
-
-For a batch of 200, use these producer and batcher options in the
-[Quick Start](#quick-start) pipeline.
+To flush each call immediately, including a partial Broadway batch, use these producer
+and batcher options in the [Quick Start](#quick-start) pipeline. This requires a version
+of `off_broadway_pulsar` that supports `pulsar_elixir` 4.1. Omit `ack_buffer_size` on
+4.0.x, which rejects the option at startup.
 
 ```elixir
-batch_size = 200
-
 [
   producer: [
     module: {OffBroadway.Pulsar.Producer,
       topics: ["persistent://public/default/my-topic"],
       subscription: "my-subscription",
-      consumer_opts: [ack_group_size: batch_size]
+      consumer_opts: [ack_buffer_size: 1]
     },
     concurrency: 1
   ],
-  batchers: [default: [batch_size: batch_size, batch_timeout: 1000]]
+  batchers: [default: [batch_size: 200, batch_timeout: 1000]]
 ]
 ```
 
-With these settings, a worker with an empty ACK group can acknowledge 200 distinct
-unbatched entries in one frame. The default of 100 takes two frames. A size of 1 sends
-200 frames.
-
-If a batch spans workers or the batcher flushes early, a worker may wait for more entries
-or its ACK timer (100 ms by default).
+A batch that spans workers produces separate ACKs. Each worker can split large
+acknowledgements to stay within frame limits.
 
 ### Failover active state
 
