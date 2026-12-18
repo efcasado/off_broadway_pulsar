@@ -129,6 +129,40 @@ count and type, and flow settings — are rejected, each naming the option that 
 `producer: [concurrency: N]` for the consumer count, and the `:flow_*` options above for flow
 control.
 
+### Acknowledging Broadway batches
+
+With `pulsar_elixir` 4.1 or later, each consumer worker buffers acknowledgements until
+it has 100 distinct entries or handles the 100 ms timer. Broadway's `batch_size` counts
+messages. The worker's `ack_buffer_size` counts broker entries, each of which can hold
+a whole producer batch. Choose these sizes independently. A worker that receives 200
+distinct entries in one call can send a single ACK frame.
+
+After Broadway finishes a batch, a worker with a partial ACK buffer can still be waiting
+for its timer. To shorten that wait while retaining buffering, set
+`consumer_opts: [ack_flush_interval_ms: 10]`. A shorter interval can send more frames.
+
+To flush each call immediately, including a partial Broadway batch, use these producer
+and batcher options in the [Quick Start](#quick-start) pipeline. This requires a version
+of `off_broadway_pulsar` that supports `pulsar_elixir` 4.1. Omit both ACK options on
+4.0.x, which rejects them at startup.
+
+```elixir
+[
+  producer: [
+    module: {OffBroadway.Pulsar.Producer,
+      topics: ["persistent://public/default/my-topic"],
+      subscription: "my-subscription",
+      consumer_opts: [ack_buffer_size: 1]
+    },
+    concurrency: 1
+  ],
+  batchers: [default: [batch_size: 200, batch_timeout: 1000]]
+]
+```
+
+A batch that spans workers produces separate ACKs. Each worker can split large
+acknowledgements to stay within frame limits.
+
 ### Failover active state
 
 `:active_state_callback` is invoked as `apply(module, function, [metadata | extra_args])`,
