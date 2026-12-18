@@ -132,14 +132,19 @@ control.
 ### Acknowledging Broadway batches
 
 With `pulsar_elixir` 4.1 or later, each consumer worker buffers acknowledgements until
-it has 100 distinct entries or handles the 100 ms timer. A worker that receives 200
-distinct entries in one call can send a single ACK frame. You can choose the Broadway
-batch size independently.
+it has 100 distinct entries or handles the 100 ms timer. Broadway's `batch_size` counts
+messages. The worker's `ack_buffer_size` counts broker entries, each of which can hold
+a whole producer batch. Choose these sizes independently. A worker that receives 200
+distinct entries in one call can send a single ACK frame.
+
+After Broadway finishes a batch, a worker with a partial ACK buffer can still be waiting
+for its timer. To shorten that wait while retaining buffering, set
+`consumer_opts: [ack_flush_interval_ms: 10]`. A shorter interval can send more frames.
 
 To flush each call immediately, including a partial Broadway batch, use these producer
 and batcher options in the [Quick Start](#quick-start) pipeline. This requires a version
-of `off_broadway_pulsar` that supports `pulsar_elixir` 4.1. Omit `ack_buffer_size` on
-4.0.x, which rejects the option at startup.
+of `off_broadway_pulsar` that supports `pulsar_elixir` 4.1. Omit both ACK options on
+4.0.x, which rejects them at startup.
 
 ```elixir
 [
