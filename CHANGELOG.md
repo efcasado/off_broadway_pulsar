@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.1](https://github.com/efcasado/off_broadway_pulsar/compare/v3.0.0...v3.0.1) (2026-12-22)
+
+
+### Dependencies
+
+* **ci:** bump jdx/mise-action from 5.6.0 to 5.6.2 ([#137](https://github.com/efcasado/off_broadway_pulsar/issues/137)) ([2c223a0](https://github.com/efcasado/off_broadway_pulsar/commit/2c223a0b9d6bd7ad6059564bcaf8d4fdcb1a1c8d))
+
+
+### Tests
+
+* use Pulsar message IDs in acknowledger tests ([#133](https://github.com/efcasado/off_broadway_pulsar/issues/133)) ([e163b1e](https://github.com/efcasado/off_broadway_pulsar/commit/e163b1e93b0a781770b699730d19061f63fa43be))
+
 ## [3.0.0](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.5...v3.0.0) (2026-12-12)
 
 
