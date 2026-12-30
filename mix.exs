@@ -12,7 +12,7 @@ defmodule OffBroadwayPulsar.MixProject do
       consolidate_protocols: Mix.env() != :test,
       test_coverage: [tool: ExCoveralls],
       dialyzer: [
-        plt_add_apps: [:pulsar]
+        plt_add_apps: [:ex_unit, :pulsar]
       ],
       description: description(),
       package: package(),
