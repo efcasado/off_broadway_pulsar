@@ -46,18 +46,12 @@ defmodule OffBroadway.Pulsar.AcknowledgerTest do
     consumer = dead_consumer()
 
     log =
-      capture_log([format: "$message\n"], fn ->
+      capture_log(fn ->
         assert :ok = Acknowledger.ack(%{consumer: consumer}, [message(consumer, 1)], [message(consumer, 2)])
       end)
 
-    warnings = String.split(log, "\n")
-
-    for operation <- ["ack", "nack"] do
-      dropped = "Dropping #{operation} of 1 message(s): consumer #{inspect(consumer)} is gone ({:noproc,"
-      failed = "Pulsar #{operation} of 1 message(s) failed: :noproc"
-
-      assert Enum.any?(warnings, &(String.starts_with?(&1, dropped) or &1 == failed))
-    end
+    assert log =~ "Pulsar ack of 1 message(s) failed: :noproc"
+    assert log =~ "Pulsar nack of 1 message(s) failed: :noproc"
   end
 
   test "a replaced worker does not abort the acknowledgements owed to its live siblings" do

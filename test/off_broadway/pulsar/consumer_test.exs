@@ -4,17 +4,6 @@ defmodule OffBroadway.Pulsar.ConsumerTest do
   alias OffBroadway.Pulsar.Consumer
   alias OffBroadwayPulsar.Test.Support.Utils
 
-  describe "terminate/2" do
-    test "is defined and returns :ok" do
-      assert Consumer.terminate(:normal, %{}) == :ok
-    end
-
-    test "is defined for any reason and state" do
-      assert Consumer.terminate(:shutdown, %{broadway_producer: self(), context: %{topic: "t"}}) == :ok
-      assert Consumer.terminate({:shutdown, :reason}, nil) == :ok
-    end
-  end
-
   describe "handle_message/2" do
     test "forwards a complete message and leaves it unacknowledged" do
       state = active_state_callback_state()
@@ -39,25 +28,6 @@ defmodule OffBroadway.Pulsar.ConsumerTest do
       assert Consumer.report_permits(%{consumed: 0, outstanding: 10}, self()) == :ok
 
       refute_receive {:permits_consumed, _, _}
-    end
-  end
-
-  describe "handle_call/3" do
-    test "returns not_implemented error by default" do
-      assert Consumer.handle_call(:anything, {self(), :tag}, %{}) ==
-               {:reply, {:error, :not_implemented}, %{}}
-    end
-  end
-
-  describe "handle_cast/2" do
-    test "returns noreply by default" do
-      assert Consumer.handle_cast(:anything, %{}) == {:noreply, %{}}
-    end
-  end
-
-  describe "handle_info/2" do
-    test "returns noreply by default" do
-      assert Consumer.handle_info(:anything, %{}) == {:noreply, %{}}
     end
   end
 

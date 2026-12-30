@@ -20,10 +20,8 @@ defmodule OffBroadway.Pulsar.Acknowledger do
 
   defp acknowledge(_consumer, _operation, []), do: :ok
 
-  # Broadway acknowledges every worker of a batch from one process and lets an exit abort the
-  # ones it has not reached, so a worker that has already been replaced would take its live
-  # siblings' acknowledgements with it. Its own messages need none: the broker returns what the
-  # old worker left unacknowledged to the replacement.
+  # A worker that has been replaced answers with an error. Its messages need no acknowledgement:
+  # the broker returns what it left unacknowledged to the replacement.
   defp acknowledge(consumer, operation, message_ids) do
     case apply(Pulsar.Consumer, operation, [consumer, message_ids]) do
       :ok ->
@@ -32,11 +30,5 @@ defmodule OffBroadway.Pulsar.Acknowledger do
       {:error, reason} ->
         Logger.warning("Pulsar #{operation} of #{length(message_ids)} message(s) failed: #{inspect(reason)}")
     end
-  catch
-    :exit, reason ->
-      Logger.warning(
-        "Dropping #{operation} of #{length(message_ids)} message(s): " <>
-          "consumer #{inspect(consumer)} is gone (#{inspect(reason)})"
-      )
   end
 end
