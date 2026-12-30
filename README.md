@@ -105,7 +105,8 @@ Pulsar may deliver a message more than once, for example after a lost connection
 your pipeline can handle duplicates.
 
 The [producer documentation](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#start_link/1)
-covers every option, and how flow control and consumer restarts work.
+covers every option. The [architecture guide](docs/architecture.md) explains flow control, failures
+and shutdown.
 
 ## Example
 
@@ -117,6 +118,10 @@ and uses Broadway to keep live statistics, such as the most common languages and
 make up
 elixir examples/atproto.exs
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/efcasado/off_broadway_pulsar/blob/main/CONTRIBUTING.md).
 
 ## License
 
