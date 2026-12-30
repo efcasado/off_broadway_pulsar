@@ -73,7 +73,7 @@ defmodule MyApp.Pipeline do
 end
 ```
 
-The [message metadata](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#start_link/1-message-metadata)
+The [message metadata](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#module-message-metadata)
 also includes the key, properties, publish time and redelivery count.
 
 ### Configuration
@@ -104,7 +104,7 @@ options. These are the ones you are most likely to need:
 Pulsar may deliver a message more than once, for example after a lost connection, so make sure
 your pipeline can handle duplicates.
 
-The [producer documentation](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#start_link/1)
+The [producer documentation](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html)
 covers every option. The [architecture guide](docs/architecture.md) explains flow control, failures
 and shutdown.
 

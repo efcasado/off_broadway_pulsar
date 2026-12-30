@@ -17,7 +17,7 @@ defmodule OffBroadway.Pulsar.Consumer do
 
   @impl true
   def handle_message(%Pulsar.Message{} = message, state) do
-    send(state.broadway_producer, {:pulsar_message, message, self(), state.context})
+    send(state.broadway_producer, {:pulsar_message, message, self()})
 
     {:noreply, state}
   end

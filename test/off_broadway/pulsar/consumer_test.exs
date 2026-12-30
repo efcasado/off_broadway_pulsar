@@ -11,7 +11,7 @@ defmodule OffBroadway.Pulsar.ConsumerTest do
 
       assert Consumer.handle_message(message, state) == {:noreply, state}
 
-      assert_receive {:pulsar_message, ^message, consumer_pid, %{topic: "my-topic"}}
+      assert_receive {:pulsar_message, ^message, consumer_pid}
       assert consumer_pid == self()
     end
   end
