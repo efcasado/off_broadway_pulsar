@@ -14,7 +14,7 @@ Add `:off_broadway_pulsar` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:off_broadway_pulsar, "~> 3.0.0"} <!-- x-release-please-version -->
+    {:off_broadway_pulsar, "~> 3.0.0"} # x-release-please-version
   ]
 end
 ```
@@ -96,6 +96,9 @@ module: {OffBroadway.Pulsar.Producer,
 }
 ```
 
+Both apply to the whole producer batch the message came in, including messages that succeeded.
+Set `batch_index_ack_enabled: true`, if your brokers support it, to leave those out.
+
 `:consumer_opts` accepts the options of
 [`Pulsar.Consumer`](https://hexdocs.pm/pulsar_elixir/Pulsar.Consumer.html), except those the
 producer sets itself.
@@ -109,7 +112,7 @@ change the wait, or `ack_buffer_size: 1` to send them immediately. An entry hold
 producer batch and, by default, is acknowledged once all its messages are.
 
 If the connection is lost, buffered acknowledgements are dropped and those messages are
-delivered again, so handle messages idempotently.
+delivered again. Handle messages idempotently.
 
 ## Examples
 
