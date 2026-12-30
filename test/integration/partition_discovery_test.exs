@@ -16,7 +16,7 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
     {:ok, _client_pid} =
       Pulsar.Client.start_link(
         name: @client,
-        host: "pulsar://localhost:6650"
+        host: System.service_url()
       )
 
     on_exit(fn ->
@@ -28,7 +28,7 @@ defmodule OffBroadwayPulsar.Integration.PartitionDiscoveryTest do
 
   test "discovers newly added partitions and consumes their messages without data loss" do
     test_id = :erlang.unique_integer([:positive])
-    topic = "persistent://public/default/broadway-pd-test-#{test_id}"
+    topic = System.topic("broadway-pd-test-#{test_id}")
     subscription = "partition-discovery-sub-#{test_id}"
 
     :ok = System.create_partitioned_topic(topic, @initial_partitions)

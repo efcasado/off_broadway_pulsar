@@ -7,7 +7,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
 
   @moduletag :integration
   @client :batch_ack_test_client
-  @topic "persistent://public/default/broadway-batch-index-ack"
+  @topic System.topic("broadway-batch-index-ack")
   @batch ["msg-1", "msg-2", "msg-3"]
   @failing "msg-2"
 
@@ -22,7 +22,7 @@ defmodule OffBroadwayPulsar.Integration.BatchAckTest do
     :ok = System.create_topic(@count_topic)
     :ok = System.create_topic(@large_topic)
 
-    {:ok, _client_pid} = Pulsar.Client.start_link(name: @client, host: "pulsar://localhost:6650")
+    {:ok, _client_pid} = Pulsar.Client.start_link(name: @client, host: System.service_url())
 
     :ok
   end

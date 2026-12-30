@@ -2,9 +2,11 @@ services:
   pulsar:
     image: apachepulsar/pulsar:5.0.2
     container_name: pulsar
-    command: bin/pulsar standalone
+    command: bash -c "bin/apply-config-from-env.py conf/standalone.conf && exec bin/pulsar standalone"
     environment:
       - PULSAR_MEM=-Xms512m -Xmx512m -XX:MaxDirectMemorySize=256m
+      # Lets the tests delete their namespace when they run against this broker.
+      - forceDeleteNamespaceAllowed=true
     ports:
       - "6650:6650"
       - "8080:8080"
