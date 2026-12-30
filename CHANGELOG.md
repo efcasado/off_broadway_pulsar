@@ -1,5 +1,34 @@
 # Changelog
 
+## [3.0.1](https://github.com/efcasado/off_broadway_pulsar/compare/v3.0.0...v3.0.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* flush acknowledgements when the pipeline shuts down ([#142](https://github.com/efcasado/off_broadway_pulsar/issues/142)) ([7a92688](https://github.com/efcasado/off_broadway_pulsar/commit/7a92688fb9c192a94281de711fa45376292984b6))
+
+
+### Dependencies
+
+* bump pulsar from 4.0.0 to 4.1.0 ([#136](https://github.com/efcasado/off_broadway_pulsar/issues/136)) ([be7757b](https://github.com/efcasado/off_broadway_pulsar/commit/be7757b58b9ff2ef823ceefe32c9165d6c82eb2c))
+* **ci:** bump dorny/test-reporter from 3.3.1 to 3.3.3 ([#139](https://github.com/efcasado/off_broadway_pulsar/issues/139)) ([f10ca48](https://github.com/efcasado/off_broadway_pulsar/commit/f10ca48a6d4495d5ac1a7d740d7a4a89e96b05c4))
+* **ci:** bump jdx/mise-action from 5.6.0 to 5.6.2 ([#137](https://github.com/efcasado/off_broadway_pulsar/issues/137)) ([2c223a0](https://github.com/efcasado/off_broadway_pulsar/commit/2c223a0b9d6bd7ad6059564bcaf8d4fdcb1a1c8d))
+* **ci:** bump jdx/mise-action from 5.6.2 to 5.7.0 ([#138](https://github.com/efcasado/off_broadway_pulsar/issues/138)) ([a302f25](https://github.com/efcasado/off_broadway_pulsar/commit/a302f25e401121c436d2bf887822c70728b18f70))
+* **ci:** bump jdx/mise-action from 5.7.0 to 5.7.1 ([#141](https://github.com/efcasado/off_broadway_pulsar/issues/141)) ([12c25e4](https://github.com/efcasado/off_broadway_pulsar/commit/12c25e48259d8d8e2f32a50f25f867eda9b3dc2c))
+* **docker:** bump apachepulsar/pulsar from 5.0.1 to 5.0.2 ([#140](https://github.com/efcasado/off_broadway_pulsar/issues/140)) ([3f13ee5](https://github.com/efcasado/off_broadway_pulsar/commit/3f13ee5d3b22adf88fe544902f1bda35532f479e))
+
+
+### Documentation
+
+* add architecture, contributing and agent guides ([#145](https://github.com/efcasado/off_broadway_pulsar/issues/145)) ([89841c8](https://github.com/efcasado/off_broadway_pulsar/commit/89841c8969a4e407198d249f02d5ea467ae08996))
+* rewrite the README as a quick reference ([#143](https://github.com/efcasado/off_broadway_pulsar/issues/143)) ([e6e58f7](https://github.com/efcasado/off_broadway_pulsar/commit/e6e58f7faf75fd293c3208c26b65beeb37e61e1d))
+
+
+### Tests
+
+* run the suite against a Pulsar that is already running ([#144](https://github.com/efcasado/off_broadway_pulsar/issues/144)) ([6459d5d](https://github.com/efcasado/off_broadway_pulsar/commit/6459d5d2b60a8116a17895cdd8f6603a02e5ab15))
+* use Pulsar message IDs in acknowledger tests ([#133](https://github.com/efcasado/off_broadway_pulsar/issues/133)) ([e163b1e](https://github.com/efcasado/off_broadway_pulsar/commit/e163b1e93b0a781770b699730d19061f63fa43be))
+
 ## [3.0.0](https://github.com/efcasado/off_broadway_pulsar/compare/v2.0.5...v3.0.0) (2026-12-12)
 
 
