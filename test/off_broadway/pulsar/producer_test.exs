@@ -92,16 +92,6 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert_raise ArgumentError, ~r/flow_threshold \(10\) must be less than flow_initial \(10\)/, fn ->
         Producer.init(topics: ["t"], subscription: "s", client: :fake_client, flow_initial: 10, flow_threshold: 10)
       end
-
-      assert_raise ArgumentError, ~r/must each be at most 2147483647/, fn ->
-        Producer.init(
-          topics: ["t"],
-          subscription: "s",
-          client: :fake_client,
-          flow_threshold: 50,
-          flow_refill: 2_147_483_647
-        )
-      end
     end
   end
 
@@ -304,22 +294,6 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert %{^consumer => {"topic", 5}} = new_state.consumers
     end
 
-    test "refills no more than the broker accepts" do
-      {:ok, consumer} = start_supervised({StubConsumer, self()})
-
-      state = %{
-        state()
-        | consumers: %{consumer => {"topic", 3}},
-          flow_threshold: 2,
-          flow_refill: 2_147_483_645
-      }
-
-      # Overdrawn by 7, the refill would need 2_147_483_652.
-      assert {:noreply, [], _state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
-
-      assert_receive {:send_flow, 2_147_483_647}
-    end
-
     test "leaves a consumer that was not charged alone, however low its window" do
       {:ok, charged} = start_supervised({StubConsumer, self()}, id: :charged)
       {:ok, idle} = start_supervised({StubConsumer, self()}, id: :idle)
@@ -340,48 +314,12 @@ defmodule OffBroadway.Pulsar.ProducerTest do
   end
 
   describe "consumer ownership" do
-    test "stops when a consumer root exits normally" do
-      monitor_ref = make_ref()
-      state = %{state() | consumer_roots: %{self() => {"topic", monitor_ref}}}
+    test "stops when a consumer root exits, even normally" do
+      root = self()
+      state = %{state() | consumer_roots: %{root => "topic"}}
 
-      assert {:stop, {:shutdown, {:consumer_gone, "topic"}}, _state} =
-               Producer.handle_info({:DOWN, monitor_ref, :process, self(), :normal}, state)
-    end
-
-    test "the health check leaves a running consumer alone" do
-      %{root: root, state: state} = healthy_consumer()
-
-      assert {:noreply, [], _state} = Producer.handle_info(:check_consumers, state)
-      assert Process.alive?(root)
-    end
-
-    test "the health check stops when a consumer has a group the client gave up on" do
-      %{root: root, state: state} = healthy_consumer()
-
-      :ok = Supervisor.stop(group(root))
-
-      assert {:stop, {:shutdown, {:consumer_stopped, "topic"}}, _state} =
-               Producer.handle_info(:check_consumers, state)
-    end
-
-    test "the health check stops when a group is up but its last worker was not replaced" do
-      %{root: root, state: state} = healthy_consumer()
-
-      :ok = Agent.stop(worker(root))
-
-      assert Process.alive?(group(root))
-
-      assert {:stop, {:shutdown, {:consumer_stopped, "topic"}}, _state} =
-               Producer.handle_info(:check_consumers, state)
-    end
-
-    test "the health check leaves a group alone while one of its workers is still up" do
-      %{root: root, state: state} = healthy_consumer(worker_count: 2)
-
-      [{_id, stopped, _type, _modules} | _kept] = Supervisor.which_children(group(root))
-      :ok = Agent.stop(stopped)
-
-      assert {:noreply, [], _state} = Producer.handle_info(:check_consumers, state)
+      assert {:stop, {:shutdown, {:consumer_gone, "topic"}}, ^state} =
+               Producer.handle_info({:EXIT, root, :normal}, state)
     end
   end
 
@@ -408,16 +346,6 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       refute_receive {:send_flow, _permits}
       assert %{^consumer => {"topic", 2}} = new_state.consumers
     end
-
-    test "the health check does not stop a stage that is already shutting down" do
-      %{root: root, state: state} = healthy_consumer()
-
-      :ok = Agent.stop(worker(root))
-
-      draining = %{state | draining: true}
-
-      assert {:noreply, [], ^draining} = Producer.handle_info(:check_consumers, draining)
-    end
   end
 
   describe "unexpected messages" do
@@ -435,45 +363,6 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert new_state.demand == 7
       assert :queue.to_list(new_state.buffer) == [{:permits, self(), 1}]
     end
-  end
-
-  defp healthy_consumer(opts \\ []) do
-    root = start_supervised!(consumer_root_spec(Keyword.get(opts, :worker_count, 1)))
-    monitor_ref = Process.monitor(root)
-
-    %{root: root, state: %{state() | consumer_roots: %{root => {"topic", monitor_ref}}}}
-  end
-
-  # Mirrors the shape the stage inspects: a root of per-topic groups, each of them a
-  # supervisor of workers.
-  defp consumer_root_spec(worker_count) do
-    workers =
-      for index <- 1..worker_count do
-        %{id: {:worker, index}, start: {Agent, :start_link, [fn -> :ok end]}, restart: :transient}
-      end
-
-    group = %{
-      id: {:topic, :non_partitioned},
-      start: {Supervisor, :start_link, [workers, [strategy: :one_for_one]]},
-      type: :supervisor,
-      restart: :transient
-    }
-
-    %{
-      id: :root,
-      start: {Supervisor, :start_link, [[group], [strategy: :one_for_one]]},
-      type: :supervisor
-    }
-  end
-
-  defp group(root) do
-    [{_id, group, :supervisor, _modules}] = Supervisor.which_children(root)
-    group
-  end
-
-  defp worker(root) do
-    [{_id, worker, _type, _modules}] = Supervisor.which_children(group(root))
-    worker
   end
 
   defp state do

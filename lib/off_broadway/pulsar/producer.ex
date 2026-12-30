@@ -77,7 +77,7 @@ defmodule OffBroadway.Pulsar.Producer do
     ],
     consumer_opts: [
       type: :keyword_list,
-      default: [subscription_type: :shared],
+      default: [],
       doc: """
       Options forwarded to `Pulsar.Consumer.start_link/1`, applied to every topic. They are
       documented and validated by `Pulsar.Consumer`, which rejects unknown keys and applies its
@@ -112,12 +112,6 @@ defmodule OffBroadway.Pulsar.Producer do
       doc: "Permits granted by each refill, on top of any a batch overdrew."
     ]
   ]
-
-  # A worker that exits normally is not replaced, leaving its group up with nothing consuming.
-  @health_check_interval_ms 5_000
-
-  # CommandFlow's permits are a uint32 on the wire, but the broker reads them as a Java int.
-  @max_permits 2_147_483_647
 
   @doc """
   Starts an `OffBroadway.Pulsar` producer process linked to the current
@@ -169,13 +163,11 @@ defmodule OffBroadway.Pulsar.Producer do
   A subscription the broker refuses, such as an exclusive one another consumer holds, leaves that
   topic or partition with nothing to consume while the rest of the stage carries on. Pulsar keeps
   asking, waiting up to 30 seconds between attempts, and logs each refusal. The stage consumes
-  once the broker accepts it. A worker that exits normally is not
-  replaced, leaving its group alive with nothing consuming. The stage detects this and restarts
-  instead of remaining healthy with nothing to consume.
+  once the broker accepts it.
 
-  A worker that is replaced is not one of those cases. The replacement registers under a new
-  pid and the broker returns whatever the old worker left unacknowledged to it, so messages
-  still in the pipeline under the old pid are dropped when they come to be acknowledged.
+  When a worker is replaced, the replacement registers under a new pid and the broker returns
+  whatever the old worker left unacknowledged to it. Messages still in the pipeline under the
+  old pid can no longer be acknowledged, and are delivered again.
 
   ## Message Metadata
 
@@ -292,6 +284,10 @@ defmodule OffBroadway.Pulsar.Producer do
 
     ensure_client_running!(client)
 
+    # Runs terminate/2 on shutdown, so that the consumers flush their acknowledgements while the
+    # client is still up.
+    Process.flag(:trap_exit, true)
+
     flow_initial = Keyword.fetch!(opts, :flow_initial)
     flow_threshold = Keyword.fetch!(opts, :flow_threshold)
     flow_refill = Keyword.fetch!(opts, :flow_refill)
@@ -322,8 +318,7 @@ defmodule OffBroadway.Pulsar.Producer do
             init_args: [self(), active_state_callback]
           )
 
-        root = start_consumer!(topic_opts)
-        {root, {topic, Process.monitor(root)}}
+        {start_consumer!(topic_opts), topic}
       end)
 
     state = %{
@@ -331,7 +326,7 @@ defmodule OffBroadway.Pulsar.Producer do
       # Permits belong to a worker instance, so the worker is the key; the topic only
       # rides along for logging.
       consumers: %{},
-      # root pid => {topic, monitor_ref}
+      # root pid => topic
       consumer_roots: consumer_roots,
       demand: 0,
       # An ordered mix of {:message, %Pulsar.Message{}, consumer_pid, context} and
@@ -342,8 +337,6 @@ defmodule OffBroadway.Pulsar.Producer do
       flow_refill: flow_refill,
       draining: false
     }
-
-    schedule_health_check()
 
     {:producer, state}
   end
@@ -377,33 +370,27 @@ defmodule OffBroadway.Pulsar.Producer do
     dispatch_messages(%{state | buffer: buffer})
   end
 
-  def handle_info({:DOWN, monitor_ref, :process, pid, reason}, state) do
-    case state.consumer_roots do
-      %{^pid => {topic, ^monitor_ref}} ->
-        Logger.error("Consumer root for #{topic} exited: #{inspect(reason)}; stopping")
+  def handle_info({:DOWN, _monitor_ref, :process, consumer_pid, _reason}, state) do
+    # Entries from a dead worker can no longer be acknowledged; discard them and
+    # their permit markers.
+    buffer =
+      :queue.filter(
+        fn
+          {:message, _msg, ^consumer_pid, _context} -> false
+          {:permits, ^consumer_pid, _consumed} -> false
+          _entry -> true
+        end,
+        state.buffer
+      )
 
-        {:stop, {:shutdown, {:consumer_gone, topic}}, state}
-
-      _worker_or_unknown ->
-        forget_consumer(pid, state)
-    end
+    {:noreply, [], %{state | consumers: Map.delete(state.consumers, consumer_pid), buffer: buffer}}
   end
 
-  # A group that loses its last worker while draining would otherwise stop a stage that is
-  # already shutting down, abandoning the messages Broadway is still finishing.
-  def handle_info(:check_consumers, %{draining: true} = state), do: {:noreply, [], state}
+  def handle_info({:EXIT, root, reason}, state) do
+    topic = Map.fetch!(state.consumer_roots, root)
+    Logger.error("Consumer root for #{topic} exited: #{inspect(reason)}; stopping")
 
-  def handle_info(:check_consumers, state) do
-    case check_consumers(state) do
-      :ok ->
-        schedule_health_check()
-        {:noreply, [], state}
-
-      {:stopped, topic} ->
-        Logger.error("Consumer for #{topic} has a group with no worker left; stopping")
-
-        {:stop, {:shutdown, {:consumer_stopped, topic}}, state}
-    end
+    {:stop, {:shutdown, {:consumer_gone, topic}}, state}
   end
 
   def handle_info(message, state) do
@@ -421,30 +408,7 @@ defmodule OffBroadway.Pulsar.Producer do
 
   @impl GenStage
   def terminate(_reason, state) do
-    Enum.each(state.consumer_roots, fn {root, _metadata} ->
-      Pulsar.Consumer.stop(root)
-    end)
-  end
-
-  defp forget_consumer(consumer_pid, state) do
-    # Entries from a dead worker can no longer be acknowledged; discard them and
-    # their permit markers.
-    buffer =
-      :queue.filter(
-        fn
-          {:message, _msg, ^consumer_pid, _context} -> false
-          {:permits, ^consumer_pid, _consumed} -> false
-          _entry -> true
-        end,
-        state.buffer
-      )
-
-    {:noreply, [],
-     %{
-       state
-       | consumers: Map.delete(state.consumers, consumer_pid),
-         buffer: buffer
-     }}
+    Enum.each(state.consumer_roots, fn {root, _topic} -> Pulsar.Consumer.stop(root) end)
   end
 
   defp dispatch_messages(%{buffer: buffer, demand: demand} = state) do
@@ -528,7 +492,7 @@ defmodule OffBroadway.Pulsar.Producer do
   end
 
   defp refill_consumer(state, pid, topic, outstanding) do
-    permits = min(state.flow_refill - min(outstanding, 0), @max_permits)
+    permits = state.flow_refill - min(outstanding, 0)
 
     case Pulsar.Consumer.send_flow(pid, permits) do
       :ok ->
@@ -545,39 +509,6 @@ defmodule OffBroadway.Pulsar.Producer do
         # A timed-out call may still grant the permits, so retrying can over-credit the worker.
         Logger.error("Failed to refill flow window for #{topic}: #{inspect(reason)}")
         state
-    end
-  end
-
-  defp schedule_health_check, do: Process.send_after(self(), :check_consumers, @health_check_interval_ms)
-
-  defp check_consumers(state) do
-    Enum.reduce_while(state.consumer_roots, :ok, fn {root, {topic, _monitor_ref}}, :ok ->
-      if stopped_group?(root), do: {:halt, {:stopped, topic}}, else: {:cont, :ok}
-    end)
-  end
-
-  defp stopped_group?(root) do
-    root
-    |> Supervisor.which_children()
-    |> Enum.any?(fn
-      {{:topic, :non_partitioned}, group, :supervisor, _modules} -> group_stopped?(group)
-      {{:partition, _index}, group, :supervisor, _modules} -> group_stopped?(group)
-      _child -> false
-    end)
-  catch
-    # Root exits are reported by its monitor.
-    :exit, _reason -> false
-  end
-
-  defp group_stopped?(:undefined), do: true
-  defp group_stopped?(group) when is_pid(group), do: no_live_worker?(group)
-  defp group_stopped?(_restarting), do: false
-
-  # A group the client has not populated yet reports no children at all.
-  defp no_live_worker?(group) do
-    case Supervisor.which_children(group) do
-      [] -> false
-      workers -> Enum.all?(workers, &match?({_id, :undefined, _type, _modules}, &1))
     end
   end
 
@@ -617,19 +548,9 @@ defmodule OffBroadway.Pulsar.Producer do
     flow_initial = Keyword.fetch!(opts, :flow_initial)
     flow_threshold = Keyword.fetch!(opts, :flow_threshold)
 
-    flow_refill = Keyword.fetch!(opts, :flow_refill)
-
     if flow_threshold >= flow_initial do
       raise ArgumentError,
             "flow_threshold (#{flow_threshold}) must be less than flow_initial (#{flow_initial})"
-    end
-
-    # The broker would wrap a larger window round to a negative count, and send nothing.
-    if flow_initial > @max_permits or flow_threshold + flow_refill > @max_permits do
-      raise ArgumentError,
-            "flow_initial (#{flow_initial}) and flow_threshold + flow_refill " <>
-              "(#{flow_threshold + flow_refill}) must each be at most #{@max_permits}, " <>
-              "the most permits the broker holds"
     end
 
     consumer_opts = Keyword.fetch!(opts, :consumer_opts)

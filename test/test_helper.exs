@@ -1,4 +1,4 @@
-OffBroadwayPulsar.Test.Support.System.start_pulsar()
+alias OffBroadwayPulsar.Test.Support.System
 
 Logger.configure(level: :info)
 
@@ -8,6 +8,8 @@ Application.put_env(:junit_formatter, :automatic_create_dir?, true)
 
 ExUnit.start(formatters: [JUnitFormatter, ExUnit.CLIFormatter])
 
-ExUnit.after_suite(fn _ ->
-  OffBroadwayPulsar.Test.Support.System.stop_pulsar()
-end)
+# `mix test --exclude integration` needs no broker.
+if :integration not in ExUnit.configuration()[:exclude] do
+  System.start_pulsar()
+  ExUnit.after_suite(fn _ -> System.stop_pulsar() end)
+end
