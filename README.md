@@ -5,7 +5,9 @@
 [![Package Version](https://img.shields.io/hexpm/v/off_broadway_pulsar.svg)](https://hex.pm/packages/off_broadway_pulsar)
 [![hexdocs.pm](https://img.shields.io/badge/hex-docs-purple.svg)](https://hexdocs.pm/off_broadway_pulsar/)
 
-A [Broadway](https://github.com/dashbitco/broadway) producer for [Apache Pulsar](https://pulsar.apache.org/), built on top of [pulsar-elixir](https://github.com/efcasado/pulsar-elixir/).
+A [Broadway](https://github.com/dashbitco/broadway) producer for
+[Apache Pulsar](https://pulsar.apache.org/), built on top of
+[pulsar-elixir](https://github.com/efcasado/pulsar-elixir/).
 
 ## Installation
 
@@ -19,110 +21,103 @@ def deps do
 end
 ```
 
-Upgrading from 2.x? See [Upgrading to 3.0](docs/upgrading_to_3.0.md).
+Upgrading from 2.x? See the [upgrade guide](docs/upgrading_to_3.0.md).
 
-## Quick Start
+## Usage
 
-Supervise a `Pulsar.Client` alongside your pipeline — the producer attaches its consumers
-to it, so the connection is shared by every producer stage and outlives any one of them:
+### In your application
+
+Start a Pulsar client before your pipeline. Several pipelines can share it:
 
 ```elixir
 children = [
   {Pulsar.Client, host: "pulsar://localhost:6650"},
-  MyApp.PulsarPipeline
+  MyApp.Pipeline
 ]
+
+Supervisor.start_link(children, strategy: :one_for_one)
 ```
 
-Then, assuming Pulsar is running on `localhost:6650`:
+Then use the producer in your pipeline:
 
 ```elixir
-defmodule MyApp.PulsarPipeline do
+defmodule MyApp.Pipeline do
   use Broadway
 
   def start_link(_opts) do
     Broadway.start_link(__MODULE__,
       name: __MODULE__,
       producer: [
-        module: {OffBroadway.Pulsar.Producer,
-          topics: ["persistent://public/default/my-topic"],
-          subscription: "my-subscription"
-        },
+        module:
+          {OffBroadway.Pulsar.Producer,
+           topics: ["persistent://public/default/my-topic"],
+           subscription: "my-subscription"},
         concurrency: 1
       ],
-      processors: [
-        default: [concurrency: 10]
-      ],
-      batchers: [
-        default: [
-          batch_size: 100,
-          batch_timeout: 1000
-        ]
-      ]
+      processors: [default: [concurrency: 10]],
+      batchers: [default: [batch_size: 100, batch_timeout: 1_000]]
     )
   end
 
   @impl true
   def handle_message(_processor, message, _context) do
-    IO.inspect(message.data, label: "Received")
+    IO.puts("Received #{message.data} from #{message.metadata.topic}")
     message
   end
 
   @impl true
   def handle_batch(_batcher, messages, _batch_info, _context) do
-    IO.inspect(length(messages), label: "Batch size")
+    IO.puts("Processed #{length(messages)} messages")
     messages
   end
 end
 ```
 
+The [message metadata](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#start_link/1-message-metadata)
+also includes the key, properties, publish time and redelivery count.
+
+### Configuration
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `:topics` | required | Topics to consume from |
+| `:subscription` | required | Name of the subscription |
+| `:client` | `:default` | Name of the `Pulsar.Client` to use |
+| `:flow_initial` | `100` | Messages each consumer requests when it subscribes |
+| `:flow_threshold` | `50` | Request more when this many or fewer are left. Must be lower than `:flow_initial` |
+| `:flow_refill` | `50` | Messages to request each time |
+| `:active_state_callback` | `nil` | `{module, function, args}` to call when a failover consumer becomes active or passive |
+| `:consumer_opts` | `[]` | Options for the underlying consumers |
+
+`:consumer_opts` takes most [`Pulsar.Consumer`](https://hexdocs.pm/pulsar_elixir/Pulsar.Consumer.html)
+options. These are the ones you are most likely to need:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `:subscription_type` | `:shared` | `:shared`, `:key_shared`, `:failover` or `:exclusive` |
+| `:redelivery_interval` | none | How often to retry failed messages, in milliseconds. Without it, they are not retried until the consumer restarts |
+| `:dead_letter_policy` | none | When to stop retrying. `[max_redelivery: 3]` moves a message to a dead letter topic after three deliveries |
+| `:batch_index_ack_enabled` | `false` | Retry only the failed messages of a batch, not all of it. Your brokers must have `acknowledgmentAtBatchIndexLevelEnabled` on |
+| `:ack_buffer_size` | `100` | Acknowledgements to collect before sending them. A batch counts as one, and `1` sends them right away |
+| `:ack_flush_interval_ms` | `100` | How long to collect acknowledgements before sending them, in milliseconds |
+
+Pulsar may deliver a message more than once, for example after a lost connection, so make sure
+your pipeline can handle duplicates.
+
 The [producer documentation](https://hexdocs.pm/off_broadway_pulsar/OffBroadway.Pulsar.Producer.html#start_link/1)
-lists every option and covers flow control, message metadata, failover callbacks, consumer
-ownership and connecting to more than one cluster.
+covers every option, and how flow control and consumer restarts work.
 
-## Failed messages
+## Example
 
-By default, Pulsar does not redeliver a message that fails in the pipeline until its consumer
-restarts. Set `:redelivery_interval`, in milliseconds, to retry it, and `:dead_letter_policy`
-to divert it after a number of deliveries:
-
-```elixir
-module: {OffBroadway.Pulsar.Producer,
-  topics: ["persistent://public/default/my-topic"],
-  subscription: "my-subscription",
-  consumer_opts: [
-    redelivery_interval: 1_000,
-    dead_letter_policy: [max_redelivery: 3]
-  ]
-}
-```
-
-Both apply to the whole producer batch the message came in, including messages that succeeded.
-Set `batch_index_ack_enabled: true`, if your brokers support it, to leave those out.
-
-`:consumer_opts` accepts the options of
-[`Pulsar.Consumer`](https://hexdocs.pm/pulsar_elixir/Pulsar.Consumer.html), except those the
-producer sets itself.
-
-## Acknowledgements
-
-Broadway acknowledges messages once they are processed, or once their batch is if the pipeline
-has batchers. Each consumer buffers those acknowledgements and sends them after 100 broker
-entries or 100 ms, whichever comes first. Set `ack_flush_interval_ms` in `:consumer_opts` to
-change the wait, or `ack_buffer_size: 1` to send them immediately. An entry holds a whole
-producer batch and, by default, is acknowledged once all its messages are.
-
-If the connection is lost, buffered acknowledgements are dropped and those messages are
-delivered again. Handle messages idempotently.
-
-## Examples
-
-The `examples/` directory contains self-contained, end-to-end scripts. With a local
-Pulsar running (`make up`), run them with plain `elixir`:
-
-- `examples/atproto.exs` — consumes the public [AT Protocol feed](https://github.com/bluesky-social/jetstream) over a websocket,
-republishes every event to Pulsar, and computes live stream statistics (posting activity, languages, trending hashtags, most liked/reposted posts).
+[`examples/atproto.exs`](https://github.com/efcasado/off_broadway_pulsar/blob/main/examples/atproto.exs)
+publishes the public [AT Protocol feed](https://github.com/bluesky-social/jetstream) to Pulsar
+and uses Broadway to keep live statistics, such as the most common languages and hashtags:
 
 ```sh
 make up
 elixir examples/atproto.exs
 ```
+
+## License
+
+[MIT](https://github.com/efcasado/off_broadway_pulsar/blob/main/LICENSE)
