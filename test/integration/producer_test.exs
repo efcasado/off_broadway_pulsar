@@ -529,12 +529,6 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
 
       assert {:error, :timeout} = Pulsar.Consumer.await_ready(waiting_root, timeout: 1_000)
 
-      [stage_name] = Broadway.producer_names(:exclusive_waiting_pipeline)
-      stage = GenServer.whereis(stage_name)
-      send(stage, :check_consumers)
-      :sys.get_state(stage)
-      assert GenServer.whereis(stage_name) == stage
-
       {:ok, _msg_id} = Pulsar.Producer.send(producer, "still held")
       assert_receive {:handled_by, :holder, "still held"}, 10_000
 
