@@ -2,6 +2,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
   use ExUnit.Case, async: true
 
   alias Broadway.Message
+  alias NimbleOptions.ValidationError
   alias OffBroadway.Pulsar.Producer
   alias OffBroadwayPulsar.Test.Support.StubConsumer
 
@@ -26,73 +27,6 @@ defmodule OffBroadway.Pulsar.ProducerTest do
         Producer.init(topics: ["t"], subscription: "s", client: :no_such_client)
       end
     end
-
-    test "raises when :topics is not given" do
-      assert_raise ArgumentError, ~r/required :topics option not found/, fn ->
-        Producer.init(subscription: "s")
-      end
-    end
-
-    test "raises when :topics is empty" do
-      assert_raise ArgumentError, ~r/expected a non-empty list of topic names, got: \[\]/, fn ->
-        Producer.init(topics: [], subscription: "s")
-      end
-    end
-
-    test "raises when :topics is not a list of strings" do
-      assert_raise ArgumentError, ~r/expected a non-empty list of topic names, got: "t"/, fn ->
-        Producer.init(topics: "t", subscription: "s")
-      end
-    end
-
-    test "raises when :subscription is missing" do
-      assert_raise ArgumentError, ~r/required :subscription option not found/, fn ->
-        Producer.init(topics: ["t"])
-      end
-    end
-
-    test "raises on an option of the wrong type" do
-      assert_raise ArgumentError, ~r/invalid value for :flow_initial option/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", flow_initial: "100")
-      end
-    end
-
-    test "raises on a malformed :active_state_callback" do
-      assert_raise ArgumentError, ~r/invalid value for :active_state_callback option/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", active_state_callback: {SomeModule, :handle})
-      end
-    end
-
-    test "accepts an explicit nil :active_state_callback, as when it comes from application env" do
-      assert_raise ArgumentError, ~r/Pulsar client :no_such_client is not running/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", client: :no_such_client, active_state_callback: nil)
-      end
-    end
-
-    test "raises on a :consumer_opts key the producer sets itself" do
-      assert_raise ArgumentError, ~r/:consumer_count cannot be set here.+concurrency: N/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", consumer_opts: [consumer_count: 4])
-      end
-
-      assert_raise ArgumentError, ~r/:flow_initial cannot be set here/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", consumer_opts: [flow_initial: 10])
-      end
-
-      assert_raise ArgumentError, ~r/:consumer_type cannot be set here.+classic consumers/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", consumer_opts: [consumer_type: :stream])
-      end
-    end
-
-    test "validates flow options before starting any consumer" do
-      start_supervised!(%{
-        id: :fake_client,
-        start: {Agent, :start_link, [fn -> :ok end, [name: :fake_client]]}
-      })
-
-      assert_raise ArgumentError, ~r/flow_threshold \(10\) must be less than flow_initial \(10\)/, fn ->
-        Producer.init(topics: ["t"], subscription: "s", client: :fake_client, flow_initial: 10, flow_threshold: 10)
-      end
-    end
   end
 
   describe "prepare_for_start/2" do
@@ -104,46 +38,78 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       ]
     end
 
-    test "raises before any stage starts, so Broadway.start_link/2 reports the error" do
-      assert_raise ArgumentError, ~r/required :subscription option not found/, fn ->
-        Producer.prepare_for_start(__MODULE__, broadway_opts(topics: ["t"]))
+    defp prepare(producer_opts), do: Producer.prepare_for_start(__MODULE__, broadway_opts(producer_opts))
+
+    test "fills in the defaults of the producer's options and starts no children" do
+      assert {[], opts} = prepare(topics: ["t"], subscription: "s")
+
+      assert {Producer, producer_opts} = opts[:producer][:module]
+
+      assert Enum.sort(producer_opts) == [
+               active_state_callback: nil,
+               client: :default,
+               consumer_opts: [],
+               flow_initial: 100,
+               flow_refill: 50,
+               flow_threshold: 50,
+               subscription: "s",
+               topics: ["t"]
+             ]
+    end
+
+    test "raises when a required option is missing" do
+      assert_raise ValidationError, ~r/required :topics option not found/, fn -> prepare(subscription: "s") end
+      assert_raise ValidationError, ~r/required :subscription option not found/, fn -> prepare(topics: ["t"]) end
+    end
+
+    test "raises when :topics is not a non-empty list of strings" do
+      assert_raise ValidationError, ~r/expected a non-empty list of topic names, got: \[\]/, fn ->
+        prepare(topics: [], subscription: "s")
+      end
+
+      assert_raise ValidationError, ~r/expected a non-empty list of topic names, got: "t"/, fn ->
+        prepare(topics: "t", subscription: "s")
       end
     end
 
-    test "raises on a reserved :consumer_opts key" do
-      opts = broadway_opts(topics: ["t"], subscription: "s", consumer_opts: [flow_initial: 10])
+    test "raises on an option of the wrong type" do
+      assert_raise ValidationError, ~r/invalid value for :flow_initial option/, fn ->
+        prepare(topics: ["t"], subscription: "s", flow_initial: "100")
+      end
+
+      assert_raise ValidationError, ~r/invalid value for :active_state_callback option/, fn ->
+        prepare(topics: ["t"], subscription: "s", active_state_callback: {SomeModule, :handle})
+      end
+    end
+
+    test "accepts an explicit nil :active_state_callback, as when it comes from application env" do
+      assert {[], _opts} = prepare(topics: ["t"], subscription: "s", active_state_callback: nil)
+    end
+
+    test "raises on a :consumer_opts key the producer sets itself" do
+      assert_raise ArgumentError, ~r/:consumer_count cannot be set here.+concurrency: N/, fn ->
+        prepare(topics: ["t"], subscription: "s", consumer_opts: [consumer_count: 4])
+      end
 
       assert_raise ArgumentError, ~r/:flow_initial cannot be set here/, fn ->
-        Producer.prepare_for_start(__MODULE__, opts)
+        prepare(topics: ["t"], subscription: "s", consumer_opts: [flow_initial: 10])
+      end
+
+      assert_raise ArgumentError, ~r/:consumer_type cannot be set here.+classic consumers/, fn ->
+        prepare(topics: ["t"], subscription: "s", consumer_opts: [consumer_type: :stream])
       end
     end
 
     test "raises on an invalid nested :consumer_opts value" do
-      opts = broadway_opts(topics: ["t"], subscription: "s", consumer_opts: [subscription_type: :Shared])
-
-      assert_raise ArgumentError, ~r/invalid value for :subscription_type option/, fn ->
-        Producer.prepare_for_start(__MODULE__, opts)
+      assert_raise ValidationError, ~r/invalid value for :subscription_type option/, fn ->
+        prepare(topics: ["t"], subscription: "s", consumer_opts: [subscription_type: :Shared])
       end
     end
 
     test "raises when the flow threshold is not less than the initial window" do
-      opts = broadway_opts(topics: ["t"], subscription: "s", flow_initial: 10, flow_threshold: 10)
-
       assert_raise ArgumentError, ~r/flow_threshold \(10\) must be less than flow_initial \(10\)/, fn ->
-        Producer.prepare_for_start(__MODULE__, opts)
+        prepare(topics: ["t"], subscription: "s", flow_initial: 10, flow_threshold: 10)
       end
-    end
-
-    test "starts no children and returns the topology options unchanged" do
-      opts = broadway_opts(topics: ["t"], subscription: "s")
-
-      assert {[], ^opts} = Producer.prepare_for_start(__MODULE__, opts)
-    end
-
-    test "does not require the client to be running, which is the stage's own precondition" do
-      opts = broadway_opts(topics: ["t"], subscription: "s", client: :no_such_client)
-
-      assert {[], ^opts} = Producer.prepare_for_start(__MODULE__, opts)
     end
   end
 
@@ -153,7 +119,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
                Producer.handle_info({:consumer_ready, self(), @context}, %{state() | consumers: %{}})
 
       pid = self()
-      assert %{^pid => {"topic", 10}} = new_state.consumers
+      assert %{^pid => {@context, 10}} = new_state.consumers
     end
 
     test "forgets a worker that goes down, so no refill is sent to it" do
@@ -190,7 +156,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert {:noreply, [], state} =
                Producer.handle_info({:DOWN, ref, :process, old_worker, :killed}, state)
 
-      assert state.consumers == %{replacement => {"topic", 10}}
+      assert state.consumers == %{replacement => {@context, 10}}
     end
 
     test "drops the dead worker's buffered entries and leaves the rest" do
@@ -199,17 +165,17 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       buffer =
         :queue.from_list([
-          {:message, @message, dead, @context},
-          {:message, @message, alive, @context},
+          {:message, @message, dead},
+          {:message, @message, alive},
           {:permits, dead, 2}
         ])
 
-      state = %{state() | buffer: buffer, demand: 0, consumers: %{dead => {"topic", 10}, alive => {"other", 10}}}
+      state = %{state() | buffer: buffer, demand: 0, consumers: %{dead => {@context, 10}, alive => {@context, 10}}}
 
       assert {:noreply, [], new_state} =
                Producer.handle_info({:DOWN, make_ref(), :process, dead, :killed}, state)
 
-      assert :queue.to_list(new_state.buffer) == [{:message, @message, alive, @context}]
+      assert :queue.to_list(new_state.buffer) == [{:message, @message, alive}]
       refute Map.has_key?(new_state.consumers, dead)
     end
   end
@@ -217,20 +183,20 @@ defmodule OffBroadway.Pulsar.ProducerTest do
   describe "dispatch" do
     test "wraps a message and leaves it for the acknowledger" do
       assert {:noreply, [%Message{data: "ok", metadata: metadata}], new_state} =
-               Producer.handle_info({:pulsar_message, @message, self(), @context}, state())
+               Producer.handle_info({:pulsar_message, @message, self()}, state())
 
       assert metadata.message_id_string == "1:2:-1"
       assert metadata.topic == "topic"
       assert :queue.is_empty(new_state.buffer)
       # Nothing is charged until the flow policy reports what the delivery cost.
       pid = self()
-      assert %{^pid => {"topic", 10}} = new_state.consumers
+      assert %{^pid => {@context, 10}} = new_state.consumers
     end
 
     test "dispatches up to demand and buffers the rest" do
       buffer =
         1..3
-        |> Enum.map(fn _ -> {:message, @message, self(), @context} end)
+        |> Enum.map(fn _ -> {:message, @message, self()} end)
         |> :queue.from_list()
 
       state = %{state() | buffer: buffer, demand: 0}
@@ -248,19 +214,19 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       # One delivery: two messages, then the marker saying what the broker charged for it.
       buffer =
         :queue.from_list([
-          {:message, @message, self(), @context},
-          {:message, @message, self(), @context},
+          {:message, @message, self()},
+          {:message, @message, self()},
           {:permits, self(), 2}
         ])
 
       pid = self()
 
       assert {:noreply, [_first], held} = Producer.handle_demand(1, %{state() | buffer: buffer, demand: 0})
-      assert %{^pid => {"topic", 10}} = held.consumers
-      assert [{:message, _, _, _}, {:permits, _, 2}] = :queue.to_list(held.buffer)
+      assert %{^pid => {@context, 10}} = held.consumers
+      assert [{:message, _, _}, {:permits, _, 2}] = :queue.to_list(held.buffer)
 
       assert {:noreply, [_second], charged} = Producer.handle_demand(1, held)
-      assert %{^pid => {"topic", 8}} = charged.consumers
+      assert %{^pid => {@context, 8}} = charged.consumers
       assert :queue.is_empty(charged.buffer)
     end
 
@@ -270,28 +236,28 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, self(), 2}, state)
 
       pid = self()
-      assert %{^pid => {"topic", 8}} = new_state.consumers
+      assert %{^pid => {@context, 8}} = new_state.consumers
       assert :queue.is_empty(new_state.buffer)
     end
 
     test "refills once the window falls to the threshold" do
       {:ok, consumer} = start_supervised({StubConsumer, self()})
-      state = %{state() | consumers: %{consumer => {"topic", 3}}, flow_threshold: 2, flow_refill: 5}
+      state = %{state() | consumers: %{consumer => {@context, 3}}, flow_threshold: 2, flow_refill: 5}
 
       assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, consumer, 1}, state)
 
       assert_receive {:send_flow, 5}
-      assert %{^consumer => {"topic", 7}} = new_state.consumers
+      assert %{^consumer => {@context, 7}} = new_state.consumers
     end
 
     test "refills what a batch overdrew on top of the refill" do
       {:ok, consumer} = start_supervised({StubConsumer, self()})
-      state = %{state() | consumers: %{consumer => {"topic", 3}}, flow_threshold: 2, flow_refill: 5}
+      state = %{state() | consumers: %{consumer => {@context, 3}}, flow_threshold: 2, flow_refill: 5}
 
       assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, consumer, 10}, state)
 
       assert_receive {:send_flow, 12}
-      assert %{^consumer => {"topic", 5}} = new_state.consumers
+      assert %{^consumer => {@context, 5}} = new_state.consumers
     end
 
     test "leaves a consumer that was not charged alone, however low its window" do
@@ -300,7 +266,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       state = %{
         state()
-        | consumers: %{charged => {"charged", 3}, idle => {"idle", 0}},
+        | consumers: %{charged => {@context, 3}, idle => {@context, 0}},
           flow_threshold: 2,
           flow_refill: 5
       }
@@ -309,7 +275,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       assert_receive {:send_flow, 5}
       refute_receive {:send_flow, _}
-      assert %{^idle => {"idle", 0}} = new_state.consumers
+      assert %{^idle => {@context, 0}} = new_state.consumers
     end
   end
 
@@ -335,7 +301,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
       state = %{
         state()
-        | consumers: %{consumer => {"topic", 3}},
+        | consumers: %{consumer => {@context, 3}},
           flow_threshold: 2,
           flow_refill: 5,
           draining: true
@@ -344,7 +310,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
       assert {:noreply, [], new_state} = Producer.handle_info({:permits_consumed, consumer, 1}, state)
 
       refute_receive {:send_flow, _permits}
-      assert %{^consumer => {"topic", 2}} = new_state.consumers
+      assert %{^consumer => {@context, 2}} = new_state.consumers
     end
   end
 
@@ -367,7 +333,7 @@ defmodule OffBroadway.Pulsar.ProducerTest do
 
   defp state do
     %{
-      consumers: %{self() => {"topic", 10}},
+      consumers: %{self() => {@context, 10}},
       consumer_roots: %{},
       demand: 10,
       buffer: :queue.new(),

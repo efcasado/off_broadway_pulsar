@@ -13,120 +13,9 @@ defmodule OffBroadway.Pulsar.Producer do
   Each producer stage owns the consumers it starts. The [architecture guide](architecture.md)
   explains how they start, fail and stop together.
 
-  See `start_link/1` for detailed configuration options.
-  """
-
-  @behaviour Broadway.Producer
-
-  use GenStage
-
-  alias Broadway.Message
-  alias OffBroadway.Pulsar.Consumer, as: Callback
-  alias Pulsar.Consumer.Options
-
-  require Logger
-
-  # Keys the producer sets on every consumer it starts. A value given here would be silently
-  # discarded by the merge below, or would break the producer's own flow accounting.
-  @reserved_consumer_opts [
-    client: "it comes from the producer's own :client",
-    topic: "it comes from the producer's :topics",
-    subscription_name: "it comes from the producer's :subscription",
-    callback_module: "the producer supplies its own callback module",
-    init_args: "the producer supplies its own init args",
-    name: "consumer names are generated per producer stage",
-    consumer_count: "use Broadway's producer: [concurrency: N]",
-    consumer_type: "the producer runs classic consumers",
-    flow_policy: "the producer grants refills itself",
-    flow_initial: "use the producer's own :flow_initial",
-    flow_threshold: "use the producer's own :flow_threshold",
-    flow_refill: "use the producer's own :flow_refill"
-  ]
-
-  @reserved_keys_doc @reserved_consumer_opts |> Keyword.keys() |> Enum.map_join(", ", &"`#{inspect(&1)}`")
-
-  @opts_schema [
-    client: [
-      type: :atom,
-      default: :default,
-      doc: """
-      Name of the `Pulsar.Client` to attach to. The client must already be running; see
-      "Starting a client" below.
-      """
-    ],
-    topics: [
-      type: {:custom, __MODULE__, :validate_topics, []},
-      required: true,
-      doc: """
-      The Pulsar topics to consume from, as a non-empty list of strings. One consumer is
-      started per topic.
-      """
-    ],
-    subscription: [
-      type: :string,
-      required: true,
-      doc: "The subscription name."
-    ],
-    active_state_callback: [
-      type: {:or, [:mfa, {:in, [nil]}]},
-      default: nil,
-      doc: """
-      A `{module, function, extra_args}` tuple that receives active/passive state changes for
-      Failover consumers. `nil` disables it. See "Failover Active State" below.
-      """
-    ],
-    consumer_opts: [
-      type: :keyword_list,
-      default: [],
-      doc: """
-      Options forwarded to `Pulsar.Consumer.start_link/1`, applied to every topic. They are
-      documented and validated by `Pulsar.Consumer`, which rejects unknown keys and applies its
-      own defaults to whatever is left out — including `subscription_type: :shared`.
-
-      The keys the producer sets itself are rejected here: #{@reserved_keys_doc}. Use
-      `producer: [concurrency: N]` for the consumer count and the `:flow_*` options above for
-      flow control.
-
-      `:batch_index_ack_enabled` is worth enabling for Broadway, which routinely completes
-      messages from one batch out of order: without it a failed message takes its whole entry
-      back, and the siblings Broadway already handled are delivered again. It needs
-      `acknowledgmentAtBatchIndexLevelEnabled` on the broker, which is the Pulsar 4.2 default.
-
-      A nacked message is redelivered only when `:redelivery_interval` is set. Left unset, a
-      message the pipeline fails is not retried.
-      """
-    ],
-    flow_initial: [
-      type: :pos_integer,
-      default: 100,
-      doc: "Permits each consumer grants when it subscribes."
-    ],
-    flow_threshold: [
-      type: :pos_integer,
-      default: 50,
-      doc: "Refill once outstanding permits reach this level. Must be less than `:flow_initial`."
-    ],
-    flow_refill: [
-      type: :pos_integer,
-      default: 50,
-      doc: "Permits granted by each refill, on top of any a batch overdrew."
-    ]
-  ]
-
-  @doc """
-  Starts an `OffBroadway.Pulsar` producer process linked to the current
-  process.
-
   ## Configuration
 
-  #{NimbleOptions.docs(@opts_schema)}
-
-  Options are validated in `c:Broadway.Producer.prepare_for_start/2`, which runs before any
-  stage starts, so `Broadway.start_link/2` raises the configuration error itself rather than
-  each stage crash-looping under its supervisor. They are validated again in
-  `c:GenStage.init/1`, which also covers starting this producer outside a Broadway pipeline.
-
-  The client is checked per stage instead, since a stage that restarts has to find it again.
+  #{OffBroadway.Pulsar.Options.docs()}
 
   ## Flow Control
 
@@ -225,30 +114,32 @@ defmodule OffBroadway.Pulsar.Producer do
         }
       ]
   """
-  def start_link(opts) do
-    GenStage.start_link(__MODULE__, opts)
-  end
+
+  @behaviour Broadway.Producer
+
+  use GenStage
+
+  alias Broadway.Message
+  alias OffBroadway.Pulsar.Consumer, as: Callback
+  alias OffBroadway.Pulsar.Options
+
+  require Logger
 
   # No children of its own: the consumers belong to the stages that feed on them, not to the
   # pipeline.
   @impl Broadway.Producer
   def prepare_for_start(_module, broadway_opts) do
-    {_producer_module, producer_opts} = broadway_opts[:producer][:module]
+    {producer_module, producer_opts} = broadway_opts[:producer][:module]
+    producer_opts = Options.validate!(producer_opts)
 
-    validate_options!(producer_opts)
-
-    {[], broadway_opts}
+    {[], put_in(broadway_opts, [:producer, :module], {producer_module, producer_opts})}
   end
 
   @impl GenStage
   def init(opts) do
-    opts = validate_options!(opts)
-
     topics = Keyword.fetch!(opts, :topics)
     subscription = Keyword.fetch!(opts, :subscription)
     client = Keyword.fetch!(opts, :client)
-
-    active_state_callback = Keyword.fetch!(opts, :active_state_callback)
 
     ensure_client_running!(client)
 
@@ -256,6 +147,7 @@ defmodule OffBroadway.Pulsar.Producer do
     # client is still up.
     Process.flag(:trap_exit, true)
 
+    active_state_callback = Keyword.fetch!(opts, :active_state_callback)
     flow_initial = Keyword.fetch!(opts, :flow_initial)
     flow_threshold = Keyword.fetch!(opts, :flow_threshold)
     flow_refill = Keyword.fetch!(opts, :flow_refill)
@@ -290,14 +182,12 @@ defmodule OffBroadway.Pulsar.Producer do
       end)
 
     state = %{
-      # consumer_pid => {topic, outstanding_permits}, populated via :consumer_ready.
-      # Permits belong to a worker instance, so the worker is the key; the topic only
-      # rides along for logging.
+      # consumer_pid => {context, outstanding_permits}, populated via :consumer_ready.
       consumers: %{},
       # root pid => topic
       consumer_roots: consumer_roots,
       demand: 0,
-      # An ordered mix of {:message, %Pulsar.Message{}, consumer_pid, context} and
+      # An ordered mix of {:message, %Pulsar.Message{}, consumer_pid} and
       # {:permits, consumer_pid, consumed} markers. See take_dispatchable/3.
       buffer: :queue.new(),
       flow_initial: flow_initial,
@@ -311,26 +201,20 @@ defmodule OffBroadway.Pulsar.Producer do
 
   @impl GenStage
   def handle_demand(incoming_demand, state) do
-    new_demand = state.demand + incoming_demand
-    Logger.debug("Received demand #{incoming_demand}, total demand: #{new_demand}, buffer: #{:queue.len(state.buffer)}")
-    dispatch_messages(%{state | demand: new_demand})
+    dispatch_messages(%{state | demand: state.demand + incoming_demand})
   end
 
   @impl GenStage
-  def handle_info({:consumer_ready, consumer_pid, %{topic: topic}}, state) do
-    Logger.debug("Consumer #{inspect(consumer_pid)} is ready for topic #{topic} with #{state.flow_initial} permits")
-
+  def handle_info({:consumer_ready, consumer_pid, context}, state) do
     Process.monitor(consumer_pid)
-    consumers = Map.put(state.consumers, consumer_pid, {topic, state.flow_initial})
+    consumers = Map.put(state.consumers, consumer_pid, {context, state.flow_initial})
 
     {:noreply, [], %{state | consumers: consumers}}
   end
 
-  def handle_info({:pulsar_message, message_info, consumer_pid, context}, state) do
-    new_buffer = :queue.in({:message, message_info, consumer_pid, context}, state.buffer)
-    Logger.debug("Message arrived, buffer size: #{:queue.len(new_buffer)}")
-
-    dispatch_messages(%{state | buffer: new_buffer})
+  def handle_info({:pulsar_message, message, consumer_pid}, state) do
+    buffer = :queue.in({:message, message, consumer_pid}, state.buffer)
+    dispatch_messages(%{state | buffer: buffer})
   end
 
   def handle_info({:permits_consumed, consumer_pid, consumed}, state) do
@@ -344,7 +228,7 @@ defmodule OffBroadway.Pulsar.Producer do
     buffer =
       :queue.filter(
         fn
-          {:message, _msg, ^consumer_pid, _context} -> false
+          {:message, _msg, ^consumer_pid} -> false
           {:permits, ^consumer_pid, _consumed} -> false
           _entry -> true
         end,
@@ -381,9 +265,12 @@ defmodule OffBroadway.Pulsar.Producer do
 
   defp dispatch_messages(%{buffer: buffer, demand: demand} = state) do
     {taken, remaining} = take_dispatchable(buffer, demand)
-    broadway_messages = for {:message, msg, pid, context} <- taken, do: wrap_message(msg, pid, context)
 
-    Logger.debug("Dispatching #{length(broadway_messages)} messages, #{:queue.len(remaining)} remaining in buffer")
+    broadway_messages =
+      for {:message, message, pid} <- taken do
+        {context, _outstanding} = Map.fetch!(state.consumers, pid)
+        wrap_message(message, pid, context)
+      end
 
     state = charge_permits(%{state | buffer: remaining, demand: demand - length(broadway_messages)}, taken)
 
@@ -401,7 +288,7 @@ defmodule OffBroadway.Pulsar.Producer do
       {{:value, {:permits, _, _} = marker}, rest} ->
         take_dispatchable(rest, demand, [marker | taken])
 
-      {{:value, {:message, _, _, _} = message}, rest} when demand > 0 ->
+      {{:value, {:message, _, _} = message}, rest} when demand > 0 ->
         take_dispatchable(rest, demand - 1, [message | taken])
 
       {{:value, entry}, rest} ->
@@ -412,7 +299,7 @@ defmodule OffBroadway.Pulsar.Producer do
   defp charge_permits(state, taken) do
     Enum.reduce(taken, state, fn
       {:permits, pid, consumed}, acc -> charge_consumer(acc, pid, consumed)
-      {:message, _, _, _}, acc -> acc
+      {:message, _, _}, acc -> acc
     end)
   end
 
@@ -420,19 +307,14 @@ defmodule OffBroadway.Pulsar.Producer do
   # The broker sends whole entries while it holds any permits, so a batch can take the count
   # below zero, as it does the broker's.
   defp charge_consumer(state, pid, consumed) do
-    case state.consumers do
-      %{^pid => {topic, outstanding}} ->
-        outstanding = outstanding - consumed
-        state = %{state | consumers: Map.put(state.consumers, pid, {topic, outstanding})}
+    {context, outstanding} = Map.fetch!(state.consumers, pid)
+    outstanding = outstanding - consumed
+    state = %{state | consumers: Map.put(state.consumers, pid, {context, outstanding})}
 
-        if outstanding <= state.flow_threshold and not state.draining do
-          refill_consumer(state, pid, topic, outstanding)
-        else
-          state
-        end
-
-      _ ->
-        state
+    if outstanding <= state.flow_threshold and not state.draining do
+      refill_consumer(state, pid, context, outstanding)
+    else
+      state
     end
   end
 
@@ -459,23 +341,16 @@ defmodule OffBroadway.Pulsar.Producer do
     }
   end
 
-  defp refill_consumer(state, pid, topic, outstanding) do
+  defp refill_consumer(state, pid, context, outstanding) do
     permits = state.flow_refill - min(outstanding, 0)
 
     case Pulsar.Consumer.send_flow(pid, permits) do
       :ok ->
-        new_outstanding = outstanding + permits
-
-        Logger.debug(
-          "Refilled flow window for #{topic}: #{permits} permits " <>
-            "(outstanding: #{outstanding} → #{new_outstanding})"
-        )
-
-        %{state | consumers: Map.put(state.consumers, pid, {topic, new_outstanding})}
+        %{state | consumers: Map.put(state.consumers, pid, {context, outstanding + permits})}
 
       {:error, reason} ->
         # A timed-out call may still grant the permits, so retrying can over-credit the worker.
-        Logger.error("Failed to refill flow window for #{topic}: #{inspect(reason)}")
+        Logger.error("Failed to refill flow window for #{context.topic}: #{inspect(reason)}")
         state
     end
   end
@@ -501,60 +376,5 @@ defmodule OffBroadway.Pulsar.Producer do
           ]
       """
     end
-  end
-
-  defp validate_options!(opts) do
-    # Broadway injects :broadway (pipeline name and stage index) into the producer's options.
-    {_broadway, opts} = Keyword.pop(opts, :broadway)
-
-    opts =
-      case NimbleOptions.validate(opts, @opts_schema) do
-        {:ok, opts} -> opts
-        {:error, error} -> raise ArgumentError, Exception.message(error)
-      end
-
-    flow_initial = Keyword.fetch!(opts, :flow_initial)
-    flow_threshold = Keyword.fetch!(opts, :flow_threshold)
-
-    if flow_threshold >= flow_initial do
-      raise ArgumentError,
-            "flow_threshold (#{flow_threshold}) must be less than flow_initial (#{flow_initial})"
-    end
-
-    consumer_opts = Keyword.fetch!(opts, :consumer_opts)
-
-    Enum.each(@reserved_consumer_opts, fn {key, reason} ->
-      if Keyword.has_key?(consumer_opts, key) do
-        raise ArgumentError, "invalid value for :consumer_opts: #{inspect(key)} cannot be set here, #{reason}"
-      end
-    end)
-
-    try do
-      Options.validate!(
-        Keyword.merge(
-          [topic: "validation", subscription_name: "validation", callback_module: Callback],
-          consumer_opts
-        )
-      )
-    rescue
-      error in NimbleOptions.ValidationError ->
-        reraise ArgumentError, Exception.message(error), __STACKTRACE__
-    end
-
-    opts
-  end
-
-  # An empty list would leave the stage running with nothing to consume, so it is rejected
-  # here rather than by the {:list, :string} type.
-  @doc false
-  @spec validate_topics(term()) :: {:ok, [String.t()]} | {:error, String.t()}
-  def validate_topics([_ | _] = topics) do
-    if Enum.all?(topics, &is_binary/1),
-      do: {:ok, topics},
-      else: {:error, "expected a non-empty list of topic names, got: #{inspect(topics)}"}
-  end
-
-  def validate_topics(other) do
-    {:error, "expected a non-empty list of topic names, got: #{inspect(other)}"}
   end
 end
