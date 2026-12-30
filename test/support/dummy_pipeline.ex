@@ -11,7 +11,7 @@ defmodule OffBroadwayPulsar.Test.Support.DummyPipeline do
     producer_concurrency = Keyword.get(opts, :producer_concurrency, 1)
     processor_concurrency = Keyword.get(opts, :processor_concurrency, 1)
 
-    topics = Keyword.get(opts, :topics, ["persistent://public/default/test-topic"])
+    topics = Keyword.fetch!(opts, :topics)
 
     producer_config =
       [subscription: subscription, consumer_opts: consumer_opts, topics: topics]

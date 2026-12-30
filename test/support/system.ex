@@ -3,103 +3,62 @@ defmodule OffBroadwayPulsar.Test.Support.System do
   Helper functions for managing the test environment (i.e. Pulsar).
   """
 
-  def start_pulsar do
-    IO.puts("Starting Pulsar...")
-    {_output, 0} = System.cmd("docker", ["compose", "up", "-d"])
+  @admin_url "http://localhost:8080/admin/v2"
 
-    IO.puts("Waiting for Pulsar to become healthy...")
-    wait_for_pulsar()
+  def start_pulsar do
+    {_output, 0} = System.cmd("docker", ["compose", "up", "-d", "--wait"], stderr_to_stdout: true)
+    :ok
   end
 
   def stop_pulsar do
-    IO.puts("Stopping Pulsar...")
-    {_output, 0} = System.cmd("docker", ["compose", "down", "-v"])
-  end
-
-  @doc """
-  Creates a non-partitioned Pulsar topic via pulsar-admin inside the running container.
-  Idempotent: succeeds even if the topic already exists.
-  """
-  def create_topic(topic) do
-    {_output, _exit_code} =
-      System.cmd(
-        "docker",
-        ["exec", "pulsar", "bin/pulsar-admin", "topics", "create", topic],
-        stderr_to_stdout: true
-      )
-
+    {_output, 0} = System.cmd("docker", ["compose", "down", "-v"], stderr_to_stdout: true)
     :ok
   end
 
-  @doc """
-  Creates a partitioned Pulsar topic with the given number of partitions.
-  """
-  def create_partitioned_topic(topic, partitions) do
-    {_output, 0} =
-      System.cmd(
-        "docker",
-        [
-          "exec",
-          "pulsar",
-          "bin/pulsar-admin",
-          "topics",
-          "create-partitioned-topic",
-          topic,
-          "--partitions",
-          "#{partitions}"
-        ],
-        stderr_to_stdout: true
-      )
-
-    :ok
-  end
+  def service_url, do: "pulsar://localhost:6650"
 
   @doc """
-  The one consumer of `subscription` on `topic`, as the broker's topic stats report it.
+  The full name of a topic in the namespace of this test run.
   """
-  def consumer_stats(topic, subscription) do
-    {output, 0} = System.cmd("docker", ["exec", "pulsar", "bin/pulsar-admin", "topics", "stats", topic])
-    %{"subscriptions" => %{^subscription => %{"consumers" => [consumer]}}} = JSON.decode!(output)
-    consumer
-  end
+  def topic(name), do: "persistent://#{ExUnit.configuration()[:pulsar_namespace]}/#{name}"
+
+  def create_namespace(namespace), do: admin("PUT", "namespaces/#{namespace}")
+
+  def delete_namespace(namespace), do: admin("DELETE", "namespaces/#{namespace}?force=true")
+
+  def create_topic(topic), do: admin("PUT", path(topic))
+
+  def create_partitioned_topic(topic, partitions), do: admin("PUT", "#{path(topic)}/partitions", "#{partitions}")
 
   @doc """
   Updates the partition count of an existing partitioned topic.
   The new count must be greater than the current count.
   """
-  def update_partitions(topic, partitions) do
-    {_output, 0} =
-      System.cmd(
-        "docker",
-        [
-          "exec",
-          "pulsar",
-          "bin/pulsar-admin",
-          "topics",
-          "update-partitioned-topic",
-          topic,
-          "--partitions",
-          "#{partitions}"
-        ],
-        stderr_to_stdout: true
-      )
+  def update_partitions(topic, partitions), do: admin("POST", "#{path(topic)}/partitions", "#{partitions}")
 
+  @doc """
+  The one consumer of `subscription` on `topic`, as the broker's topic stats report it.
+  """
+  def consumer_stats(topic, subscription) do
+    stats = "GET" |> request("#{path(topic)}/stats") |> JSON.decode!()
+    %{"subscriptions" => %{^subscription => %{"consumers" => [consumer]}}} = stats
+    consumer
+  end
+
+  defp path("persistent://" <> name), do: "persistent/#{name}"
+
+  defp admin(method, path, body \\ "") do
+    request(method, path, body)
     :ok
   end
 
-  defp wait_for_pulsar(retries \\ 30) do
-    if retries == 0 do
-      raise "Pulsar failed to become healthy"
-    end
+  # Follows redirects, since a broker sends requests about a topic to the one that serves it.
+  defp request(method, path, body \\ "") do
+    args = ["-sS", "--fail-with-body", "-L", "-X", method, "-H", "Content-Type: application/json", "-d", body]
 
-    case System.cmd("curl", ["-f", "http://localhost:8080/metrics/health"], stderr_to_stdout: true) do
-      {_output, 0} ->
-        IO.puts("Pulsar is healthy!")
-        :ok
-
-      {_output, _code} ->
-        Process.sleep(1000)
-        wait_for_pulsar(retries - 1)
+    case System.cmd("curl", args ++ ["#{@admin_url}/#{path}"], stderr_to_stdout: true) do
+      {output, 0} -> output
+      {output, _status} -> raise "#{method} #{path} failed: #{output}"
     end
   end
 end

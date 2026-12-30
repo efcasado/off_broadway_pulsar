@@ -3,37 +3,36 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
 
   alias OffBroadwayPulsar.Test.Support.DummyConsumer
   alias OffBroadwayPulsar.Test.Support.DummyPipeline
+  alias OffBroadwayPulsar.Test.Support.System, as: Fixture
   alias OffBroadwayPulsar.Test.Support.Utils
 
   @moduletag :integration
   @client :producer_test_client
-  @topic "persistent://public/default/broadway-integration-test"
-  @topic_a "persistent://public/default/broadway-multi-topic-a"
-  @topic_b "persistent://public/default/broadway-multi-topic-b"
-  @partitioned_topic "persistent://public/default/broadway-failover-partitioned"
-  @ownership_topic "persistent://public/default/broadway-consumer-ownership"
-  @exclusive_topic "persistent://public/default/broadway-exclusive-ownership"
-  @restart_topic "persistent://public/default/broadway-worker-restart"
+  @topic Fixture.topic("broadway-integration-test")
+  @topic_a Fixture.topic("broadway-multi-topic-a")
+  @topic_b Fixture.topic("broadway-multi-topic-b")
+  @partitioned_topic Fixture.topic("broadway-failover-partitioned")
+  @ownership_topic Fixture.topic("broadway-consumer-ownership")
+  @exclusive_topic Fixture.topic("broadway-exclusive-ownership")
+  @restart_topic Fixture.topic("broadway-worker-restart")
   @partition_count 2
   @message_count 100
   @multi_topic_message_count 20
   @restart_message_count 200
 
   setup_all do
-    alias OffBroadwayPulsar.Test.Support.System
-
-    :ok = System.create_topic(@topic)
-    :ok = System.create_topic(@topic_a)
-    :ok = System.create_topic(@topic_b)
-    :ok = System.create_partitioned_topic(@partitioned_topic, @partition_count)
-    :ok = System.create_topic(@ownership_topic)
-    :ok = System.create_topic(@exclusive_topic)
-    :ok = System.create_topic(@restart_topic)
+    :ok = Fixture.create_topic(@topic)
+    :ok = Fixture.create_topic(@topic_a)
+    :ok = Fixture.create_topic(@topic_b)
+    :ok = Fixture.create_partitioned_topic(@partitioned_topic, @partition_count)
+    :ok = Fixture.create_topic(@ownership_topic)
+    :ok = Fixture.create_topic(@exclusive_topic)
+    :ok = Fixture.create_topic(@restart_topic)
 
     {:ok, _client_pid} =
       Pulsar.Client.start_link(
         name: @client,
-        host: "pulsar://localhost:6650"
+        host: Fixture.service_url()
       )
 
     {:ok, producer} =
@@ -148,7 +147,7 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
   end
 
   test "dead letter policy after max redeliveries" do
-    dlq_topic = "persistent://public/default/broadway-integration-test-dlq"
+    dlq_topic = Fixture.topic("broadway-integration-test-dlq")
 
     {:ok, _broadway} =
       DummyPipeline.start_link(
@@ -194,7 +193,7 @@ defmodule OffBroadwayPulsar.Integration.ProducerTest do
     # A diverted delivery reaches no callback, so only the flow policy can report what the
     # broker charged for it. Miscount those and the window drifts up until it never reaches
     # the threshold again, and the subscription stops with no crash and no log.
-    dlq_topic = "persistent://public/default/broadway-permit-drain-dlq"
+    dlq_topic = Fixture.topic("broadway-permit-drain-dlq")
     flow_initial = 5
 
     {:ok, _dlq_consumer} =
