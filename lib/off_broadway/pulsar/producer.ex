@@ -10,8 +10,8 @@ defmodule OffBroadway.Pulsar.Producer do
   The connection belongs to your application: supervise a `Pulsar.Client` and this
   producer attaches its consumers to it.
 
-  Each producer stage owns the consumers it starts. See "Consumer ownership" in
-  `start_link/1`.
+  Each producer stage owns the consumers it starts. The [architecture guide](architecture.md)
+  explains how they start, fail and stop together.
 
   See `start_link/1` for detailed configuration options.
   """
@@ -130,44 +130,12 @@ defmodule OffBroadway.Pulsar.Producer do
 
   ## Flow Control
 
-  Each topic or partition consumer has its own Pulsar permit window. Broadway demand and the
-  message buffer are shared by all consumers owned by one producer stage, so deliveries that
-  arrive ahead of demand wait in that buffer.
+  The broker may send a consumer as many messages as it has permits. Each consumer starts with
+  `:flow_initial` permits and is granted at least `:flow_refill` more when `:flow_threshold` or
+  fewer are left. Refills follow the pace of the processors, so a slow pipeline makes the broker wait.
 
-  Each consumer grants `:flow_initial` permits when it subscribes. Permits are charged when
-  messages leave the buffer for the processors, not when they are acknowledged. When the
-  remaining permits reach `:flow_threshold`, the producer grants another `:flow_refill` permits.
-
-  The broker sends a whole batch while a consumer holds any permits, so a batch can spend more
-  than are left. The next refill then also grants what the batch overdrew.
-
-  The target window per consumer is `max(flow_initial, flow_threshold + flow_refill)`. The broker
-  can overshoot it by several batched entries sent against its last permits. Account for every
-  topic or partition
-  consumer and every producer stage when estimating total read-ahead. Larger windows reduce
-  refill overhead but increase buffered and unacknowledged messages; smaller windows may limit
-  throughput.
-
-  ## Consumer ownership
-
-  Each producer stage starts one linked consumer root per topic. Pulsar supervises the
-  partition groups and workers below each root; Broadway supervises the stage. A root exit
-  makes Broadway restart the stage and recreate all of its roots, while stopping the stage
-  stops its linked roots. Retryable worker failures remain local to the Pulsar topology.
-
-  Consumer roots use the client's broker infrastructure but are not children of its consumer
-  `DynamicSupervisor`. Consequently, `Pulsar.Client.consumers/1` does not list them. The stage
-  owns them by pid, so replacing the client's consumer Registry does not affect them, although
-  their former names no longer resolve. Stop the Broadway pipeline to stop them permanently.
-
-  A subscription the broker refuses, such as an exclusive one another consumer holds, leaves that
-  topic or partition with nothing to consume while the rest of the stage carries on. Pulsar keeps
-  asking, waiting up to 30 seconds between attempts, and logs each refusal. The stage consumes
-  once the broker accepts it.
-
-  When a worker is replaced, the replacement registers under a new pid and the broker returns
-  whatever the old worker left unacknowledged to it. Messages still in the pipeline under the
-  old pid can no longer be acknowledged, and are delivered again.
+  The [architecture guide](architecture.md#how-messages-flow) explains this in detail, including how
+  to estimate the number of messages held in memory.
 
   ## Message Metadata
 
