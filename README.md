@@ -133,13 +133,15 @@ control.
 
 Each consumer worker buffers acknowledgements until it has 100 distinct entries or handles
 the 100 ms timer. Broadway's `batch_size` counts messages. The worker's `ack_buffer_size`
-counts broker entries, each of which can hold a whole producer batch. Choose these sizes
-independently. A worker that receives 200 distinct entries in one call can send a single
-ACK frame.
+counts broker entries, each of which can hold a whole producer batch. By default, an entry
+is acknowledged only once all its messages are. Choose these sizes independently. A worker
+that receives 200 distinct entries in one call can send a single ACK frame.
 
 After Broadway finishes a batch, a worker with a partial ACK buffer can still be waiting
 for its timer. To shorten that wait while retaining buffering, set
-`consumer_opts: [ack_flush_interval_ms: 10]`. A shorter interval can send more frames.
+`consumer_opts: [ack_flush_interval_ms: 10]`. A shorter interval can send more frames. If
+the connection is lost, buffered acknowledgements are dropped and the broker redelivers
+those messages.
 
 To flush each call immediately, including a partial Broadway batch, use these producer
 and batcher options in the [Quick Start](#quick-start) pipeline:
