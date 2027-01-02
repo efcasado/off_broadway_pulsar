@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.2](https://github.com/efcasado/off_broadway_pulsar/compare/v3.0.1...v3.0.2) (2027-01-02)
+
+
+### Dependencies
+
+* **ci:** bump jdx/mise-action from 5.7.1 to 5.8.0 ([#148](https://github.com/efcasado/off_broadway_pulsar/issues/148)) ([e84fd1a](https://github.com/efcasado/off_broadway_pulsar/commit/e84fd1ab9037f4fc1aeeaa90a9083df87c727afe))
+
+
+### Code Refactoring
+
+* validate options once and simplify the producer ([#146](https://github.com/efcasado/off_broadway_pulsar/issues/146)) ([fd6f2ac](https://github.com/efcasado/off_broadway_pulsar/commit/fd6f2ac9fcf5c21793a748fae291d049478220a8))
+
 ## [3.0.1](https://github.com/efcasado/off_broadway_pulsar/compare/v3.0.0...v3.0.1) (2026-12-30)
 
 
